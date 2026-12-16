@@ -1,0 +1,5 @@
+Options -Indexes
+<FilesMatch "(?i)^(config\.php|composer\.(json|lock)|package(-lock)?\.json|.*\.sql|.*\.log)$">
+    Require all denied
+</FilesMatch>
+RedirectMatch 403 ^/(.*/)?(\.data|\.git|db|tests|scripts|vendor|documentation)/?
