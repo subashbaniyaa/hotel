@@ -209,3 +209,35 @@ table.dataTable thead th.text-hide::before,
 table.dataTable thead th.text-hide::after {
     display: none !important;
 }
+
+/* Minimalist sectioned Admin sidebar and overview cards */
+#adminSectionNav .list-group-item {
+    border-left: 3px solid transparent;
+    color: #495057;
+    font-size: 0.94rem;
+    padding: 0.72rem 1rem;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+#adminSectionNav .list-group-item:hover {
+    background-color: #f8f9fa;
+    color: #212529;
+}
+#adminSectionNav .list-group-item.active {
+    background-color: #f8f9fa;
+    color: #212529;
+    font-weight: 600;
+    border-color: rgba(0, 0, 0, .125);
+    border-left-color: #343a40;
+}
+.admin-kpi-card {
+    border-top-width: 3px;
+}
+.admin-kpi-card .card-footer {
+    background-color: #ffffff;
+    border-top: 1px solid rgba(0, 0, 0, .06);
+}
+.admin-kpi-card .card-footer:hover {
+    background-color: #f8f9fa;
+    text-decoration: none;
+}
+

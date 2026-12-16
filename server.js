@@ -321,6 +321,7 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
     let pendingReservation = 0;
     let confirmedReservation = 0;
     let cancelledReservation = 0;
+    let expiredReservation = 0;
     let confirmedRevenue = 0;
     let checkInsToday = 0;
     let checkOutsToday = 0;
@@ -334,6 +335,7 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
         if (b.start === today) checkInsToday++;
         if (b.end === today) checkOutsToday++;
       } else if (st === 'CANCELLED') cancelledReservation++;
+      else if (st === 'EXPIRED') expiredReservation++;
     }
 
     res.render('admin', {
@@ -349,6 +351,7 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       pendingReservation,
       confirmedReservation,
       cancelledReservation,
+      expiredReservation,
       confirmedRevenue,
       checkInsToday,
       checkOutsToday,

@@ -7,7 +7,7 @@ const makeAlertHtml = function (msg, type) {
     '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>';
 };
 const appendResponse = function (response) {
-  getTblContainer().find('.alert').remove();
+  getTblContainer().children('.alert').remove();
   getTblContainer().prepend(response);
 };
 const appendCustomerResponse = function (response) {
@@ -252,16 +252,40 @@ $(document).ready(function () {
   // Enable Bootstrap tooltips (used for truncated Notes column)
   $('[data-toggle="tooltip"]').tooltip();
 
-  // Card footer clicks: switch to the right tab and apply status filter
+  // Persist and restore active admin section across reloads
+  function activateAdminSection (target) {
+    if (!target) return;
+    var link = $('#adminSectionNav a[href="' + target + '"]');
+    if (!link.length) {
+      link = $('#adminTab a[href="' + target + '"]');
+    }
+    if (link.length) {
+      link.tab('show');
+    }
+  }
+
+  $('#adminSectionNav a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+    var target = $(e.target).attr('href');
+    $('#adminSectionNav a').removeClass('active');
+    $(e.target).addClass('active');
+    try {
+      sessionStorage.setItem('adminActiveSection', target);
+    } catch (err) {
+      // ignore storage quota errors
+    }
+    if ($.fn.dataTable) {
+      $.fn.dataTable.tables({visible: true, api: true}).columns.adjust();
+    }
+  });
+
+  // Card footer clicks: switch to the right section and apply status filter
   $('.card-footer[href]').on('click', function (e) {
     e.preventDefault();
-    var tabTarget = $(this).attr('href'); // e.g. '#reservation'
-    var filter = $(this).data('filter') || ''; // 'confirmed' | 'pending' | 'cancelled' | 'all' | ''
+    var tabTarget = $(this).attr('href');
+    var filter = $(this).data('filter') || '';
 
-    // Switch to target tab
-    $('#adminTab a[href="' + tabTarget + '"]').tab('show');
+    activateAdminSection(tabTarget);
 
-    // Apply DataTable filter via the radio buttons
     if (filter && filter !== 'all') {
       var radio = $('input[type=radio][name=viewOption][value="' + filter + '"]');
       radio.prop('checked', true).trigger('change');
@@ -270,12 +294,23 @@ $(document).ready(function () {
       allRadio.prop('checked', true).trigger('change');
     }
   });
+
   viewRSVProws.setConstruct('#reservationDataTable', 'input[type=radio][name=viewOption]');
   viewRSVProws.defaultConfig();
   viewRSVProws.main();
   $('#customerTable').DataTable();
   $('#reviewsTable').DataTable();
   $('#emailsTable').DataTable();
+
+  // Restore last active section after action reload
+  try {
+    var savedSection = window.location.hash || sessionStorage.getItem('adminActiveSection');
+    if (savedSection && savedSection !== '#overview') {
+      activateAdminSection(savedSection);
+    }
+  } catch (err) {
+    // ignore storage access errors
+  }
   confirmReservation();
   cancelReservation();
   deleteReservation();
