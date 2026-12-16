@@ -17,7 +17,7 @@
 
 <header>
     <div class="bg-dark collapse" id="navbarHeader" style="">
-        <div class="container">
+        <div class="container-fluid px-3 px-md-4">
             <div class="row">
                 <div class="col-sm-8 col-md-7 py-4">
                     <h4 class="text-white">About</h4>
@@ -41,8 +41,8 @@
             </div>
         </div>
     </div>
-    <div class="navbar navbar-dark bg-dark box-shadow">
-        <div class="container d-flex justify-content-between">
+    <div class="navbar navbar-dark bg-dark box-shadow px-3 px-md-4">
+        <div class="container-fluid px-0 d-flex justify-content-between">
             <a href="#" class="navbar-brand d-flex align-items-center">
                 <i class="fas fa-h-square mr-2"></i>
                 <strong>Heritage — Dashboard</strong>
@@ -57,17 +57,17 @@
 <main role="main">
 
     <% if (isSessionExists && isAdmin) { %>
-    <div class="container my-3">
+    <div class="container-fluid px-3 px-md-4 my-3">
         <div class="row gx-3 gy-3 mb-3">
             <div class="col-xl-4 col-lg-4 col-md-4 col-sm-12">
                 <div class="card text-white o-hidden h-100" style="background-color: #2bc0aa;">
                     <div class="card-body d-flex align-items-center">
-                        <i class="fa fa-bed mr-3" style="font-size: 1rem;"></i>
+                        <i class="fas fa-bed mr-3" style="font-size: 1rem;"></i>
                         <div class="mr-5">3 Room Categories</div>
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#roomprices">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -80,7 +80,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#customers">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -93,7 +93,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="all" style="cursor:pointer;">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -108,7 +108,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="confirmed" style="cursor:pointer;">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -116,12 +116,12 @@
             <div class="col-xl-4 col-lg-4 col-md-4 col-sm-12">
                 <div class="card text-white o-hidden h-100" style="background-color: #FF8C00;">
                     <div class="card-body d-flex align-items-center">
-                        <i class="fa fa-fw fa-support mr-3" style="font-size: 1rem;"></i>
+                        <i class="fas fa-spinner fa-spin mr-3" style="font-size: 1rem;"></i>
                         <div class="mr-5"><%= pendingReservation %> Pending Reservations</div>
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="pending" style="cursor:pointer;">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -134,7 +134,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="cancelled" style="cursor:pointer;">
                         <span class="float-left">View Details</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -149,7 +149,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="confirmed" style="cursor:pointer;">
                         <span class="float-left">View Confirmed</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -162,7 +162,7 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="checked in" style="cursor:pointer;">
                         <span class="float-left">View Checked In</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
@@ -175,14 +175,14 @@
                     </div>
                     <a class="card-footer text-white clearfix small z-1" href="#reservation" data-filter="checked out" style="cursor:pointer;">
                         <span class="float-left">View Checked Out</span>
-                        <span class="float-right"><i class="fa fa-angle-right"></i></span>
+                        <span class="float-right"><i class="fas fa-angle-right"></i></span>
                     </a>
                 </div>
             </div>
         </div>
     </div>
     <BR>
-    <div class="container" id="tableContainer">
+    <div class="container-fluid px-3 px-md-4" id="tableContainer">
         <ul class="nav nav-tabs" id="adminTab" role="tablist">
             <li class="nav-item">
                 <a class="nav-link active" id="reservation-tab" data-toggle="tab" href="#reservation" role="tab"
@@ -200,8 +200,9 @@
         </ul>
         <div class="tab-content py-3" id="adminTabContent">
             <div class="tab-pane fade show active" id="reservation" role="tabpanel" aria-labelledby="reservation-tab">
+                <div class="table-responsive">
                 <table id="reservationDataTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
-                    <thead>
+                    <thead class="thead-dark">
                     <tr>
                         <th scope="col">S. No.</th>
                         <th class="text-hide p-0" data-bookId="12">12</th>
@@ -240,7 +241,9 @@
                         <% }); %>
                     <% } %>
                     </tbody>
-                </table><BR>
+                </table>
+                </div>
+                <BR>
                 <div class="my-3">
                     <div class="row">
                         <div class="col-12 col-md-7 mb-2">
@@ -268,7 +271,8 @@
                 <div class="mb-2 text-right">
                     <a href="app/admin/export_csv.php?type=customers" class="btn btn-outline-primary btn-sm"><i class="fas fa-download"></i> Export CSV</a>
                 </div>
-                <table id="customerTable" class="table table-bordered">
+                <div class="table-responsive">
+                <table id="customerTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
                     <thead class="thead-dark">
                     <tr>
                         <th scope="col">S. No.</th>
@@ -282,7 +286,7 @@
                     <% if (allCustomer && allCustomer.length > 0) { %>
                         <% allCustomer.forEach(function (value, key) { %>
                         <tr>
-                            <td scope="row"><%= (key + 1) %></td>
+                            <th scope="row"><%= (key + 1) %></th>
                             <td><%= value.fullname %></td>
                             <td><%= value.email %></td>
                             <td><%= value.phone %></td>
@@ -307,15 +311,16 @@
                     <% } %>
                     </tbody>
                 </table>
+                </div>
             </div>
             <div class="tab-pane fade" id="roomprices" role="tabpanel" aria-labelledby="roomprices-tab">
                 <div id="pricesContainer" class="table-responsive">
-                    <table class="table table-bordered">
+                    <table class="table table-striped table-bordered">
                         <thead class="thead-dark">
                             <tr>
-                                <th>Room Type</th>
-                                <th style="width: 38%;">Price per night</th>
-                                <th style="width: 32%;">Total Rooms</th>
+                                <th scope="col">Room Type</th>
+                                <th scope="col" style="width: 38%;">Price Per Night</th>
+                                <th scope="col" style="width: 32%;">Total Rooms</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -364,11 +369,11 @@
                         </tbody>
                     </table>
 
-                    <table class="table table-bordered">
+                    <table class="table table-striped table-bordered">
                         <thead class="thead-dark">
                             <tr>
-                                <th>Pricing Setting</th>
-                                <th style="width: 70%;">Percentage</th>
+                                <th scope="col">Pricing Setting</th>
+                                <th scope="col" style="width: 70%;">Percentage</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -515,7 +520,7 @@
                     </div>
                     <div class="form-group">
                         <label>Email</label>
-                        <input type="text" class="form-control" id="editCustomerEmail" disabled>
+                        <input type="text" class="form-control" id="editCustomerEmail" disabled tabindex="-1">
                         <small class="text-muted">Email cannot be changed.</small>
                     </div>
                     <div class="form-group">

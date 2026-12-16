@@ -1,6 +1,20 @@
-/* Prevent layout shift when modal opens */
-html { overflow-y: scroll; }
-body.modal-open { padding-right: 0 !important; overflow: auto !important; }
+/* Hide visual right-side scroll indicator while keeping normal scrolling and preventing horizontal overflow */
+html {
+    overflow-x: clip;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+body.modal-open { padding-right: 0 !important; }
 
 /* required fields marked in red */
 .red-asterisk {
@@ -112,29 +126,68 @@ input.invalid, select.invalid {
     display: block;
 }
 
-.hero-jumbotron {
-    position: relative;
-    overflow: hidden;
-}
-
-.hero-bg-tower {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -48%);
-    width: auto;
-    height: 145%;
-    max-height: 820px;
-    opacity: 0.36;
-    filter: brightness(1.22) contrast(1.06);
-    mix-blend-mode: multiply;
-    pointer-events: none;
+/* Prevent cursor selection or focus styling on locked email fields */
+input.form-control:disabled {
+    cursor: not-allowed;
     user-select: none;
     -webkit-user-select: none;
-    z-index: 0;
 }
 
-.hero-jumbotron h1,
-.hero-jumbotron .lead {
-    text-shadow: 0 1px 14px rgba(233, 236, 239, 0.9);
+/* Consistent table font and heading box structure matching room card headings */
+.table {
+    font-family: inherit;
+    font-size: 0.95rem;
+}
+
+.table thead th,
+table.dataTable thead th {
+    font-family: inherit;
+    font-size: 0.98rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    vertical-align: middle;
+    padding: 0.65rem 0.65rem;
+    background-color: #343a40;
+    color: #ffffff;
+    border-color: #454d55;
+}
+
+table.dataTable thead > tr > th.sorting,
+table.dataTable thead > tr > th.sorting_asc,
+table.dataTable thead > tr > th.sorting_desc {
+    padding-right: 22px;
+}
+
+.table.table-sm thead th {
+    padding: 0.5rem 0.65rem;
+    font-size: 0.95rem;
+}
+
+.table tbody td,
+.table tbody th {
+    font-family: inherit;
+    font-weight: 400;
+    vertical-align: middle;
+}
+
+.table tbody th[scope="row"] {
+    font-weight: 600;
+}
+
+table.dataTable thead th.text-hide,
+table.dataTable tbody td.text-hide {
+    width: 0 !important;
+    max-width: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+}
+
+table.dataTable thead th.text-hide::before,
+table.dataTable thead th.text-hide::after {
+    display: none !important;
 }
