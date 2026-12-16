@@ -1,6 +1,11 @@
 const getTblContainer = function () {
   return $('#tableContainer');
 };
+const makeAlertHtml = function (msg, type) {
+  return '<div class="alert alert-' + (type || 'warning') + ' alert-dismissible fade show" role="alert">' +
+    $('<div>').text(msg).html() +
+    '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>';
+};
 const appendResponse = function (response) {
   getTblContainer().find('.alert').remove();
   getTblContainer().prepend(response);
@@ -8,6 +13,10 @@ const appendResponse = function (response) {
 const appendCustomerResponse = function (response) {
   $('#customerTableContainer').find('.alert').remove();
   $('#customerTableContainer').prepend(response);
+};
+const appendPricesResponse = function (response) {
+  $('#pricesContainer').find('.alert').remove();
+  $('#pricesContainer').prepend(response);
 };
 const getSelectedItems = function () {
   return $('#reservationDataTable tr.selected');
@@ -45,7 +54,7 @@ const getBookIdFromSelected = function () {
 const confirmReservation = function () {
   actions.confirm().mainBtn.click(function () {
     if (getSelectedItems().length === 0) {
-      alert('Please select at least one reservation.');
+      appendResponse(makeAlertHtml('Please select at least one reservation.', 'warning'));
       return false;
     }
     actions.confirm().modalId.modal('show');
@@ -72,7 +81,7 @@ const confirmAjaxRequest = function (selectedItems) {
 const cancelReservation = function () {
   actions.cancel().mainBtn.click(function () {
     if (getSelectedItems().length === 0) {
-      alert('Please select at least one reservation.');
+      appendResponse(makeAlertHtml('Please select at least one reservation.', 'warning'));
       return false;
     }
     actions.cancel().modalId.modal('show');
@@ -100,7 +109,7 @@ const cancelAjaxRequest = function (selectedItems) {
 const deleteReservation = function () {
   actions.deleteReservation().mainBtn.click(function () {
     if (getSelectedItems().length === 0) {
-      alert('Please select at least one reservation to delete.');
+      appendResponse(makeAlertHtml('Please select at least one reservation to delete.', 'warning'));
       return false;
     }
     actions.deleteReservation().modalId.modal('show');
@@ -136,7 +145,8 @@ const saveNote = function (bookingId, notes) {
     appendResponse(response);
     setTimeout(location.reload.bind(location), 2500);
   }).fail(function () {
-    alert('Failed to save note. Please try again.');
+    $('#notesModal').modal('hide');
+    appendResponse(makeAlertHtml('Failed to save note. Please try again.', 'danger'));
   });
 };
 
@@ -155,11 +165,10 @@ const saveRoomPrices = function (deluxe, dbl, single, deluxeRooms, doubleRooms, 
       taxPct: taxPct
     }
   }).done(function (response) {
-    $('#pricesContainer').find('.alert').remove();
-    $('#pricesContainer').prepend(response);
+    appendPricesResponse(response);
     setTimeout(location.reload.bind(location), 2000);
   }).fail(function () {
-    alert('Failed to update prices. Please try again.');
+    appendPricesResponse(makeAlertHtml('Failed to update prices. Please try again.', 'danger'));
   });
 };
 
@@ -180,19 +189,20 @@ const viewRSVProws = {
     $(viewRSVProws.viewOption).change(function () {
       if (this.checked) {
         var val = this.value;
+        var dt = $(viewRSVProws.tableId).DataTable();
         if (val === 'confirmed') {
-          $(viewRSVProws.tableId).DataTable().search('CONFIRMED').draw();
+          dt.column(8).search('^CONFIRMED$', true, false).draw();
         } else if (val === 'pending') {
-          $(viewRSVProws.tableId).DataTable().search('PENDING').draw();
+          dt.column(8).search('^PENDING$', true, false).draw();
         } else if (val === 'cancelled') {
-          $(viewRSVProws.tableId).DataTable().search('CANCELLED').draw();
+          dt.column(8).search('^CANCELLED$', true, false).draw();
         } else if (val === 'checked in') {
-          $(viewRSVProws.tableId).DataTable().search('CHECKED IN').draw();
+          dt.column(8).search('^CHECKED IN$', true, false).draw();
         } else if (val === 'checked out') {
-          $(viewRSVProws.tableId).DataTable().search('CHECKED OUT').draw();
+          dt.column(8).search('^CHECKED OUT$', true, false).draw();
         } else {
           // 'all' — just clear the search filter, never destroy the table
-          $(viewRSVProws.tableId).DataTable().search('').draw();
+          dt.column(8).search('').draw();
         }
       }
     });
@@ -247,8 +257,9 @@ $(document).ready(function () {
       return; // button is disabled anyway, but guard just in case
     }
     var ids = getBookIdFromSelected();
+    var currentNote = getSelectedItems().first().find('td').eq(8).text().trim();
     $('#notesBookingId').val(ids[0]);
-    $('#notesTextarea').val('');
+    $('#notesTextarea').val(currentNote === 'NA' ? '' : currentNote);
     $('#notesModal').modal('show');
   });
 
@@ -257,7 +268,8 @@ $(document).ready(function () {
     let bookingId = $('#notesBookingId').val();
     let notes = $('#notesTextarea').val();
     if (!bookingId) {
-      alert('Invalid booking ID.');
+      $('#notesModal').modal('hide');
+      appendResponse(makeAlertHtml('Invalid booking ID.', 'danger'));
       return;
     }
     saveNote(bookingId, notes);
@@ -282,15 +294,15 @@ $(document).ready(function () {
     let deluxeDiscountPct = parseFloat($('#deluxeDiscountPct').val());
     let taxPct = parseFloat($('#taxPct').val());
     if (isNaN(deluxe) || isNaN(dbl) || isNaN(single) || deluxe <= 0 || dbl <= 0 || single <= 0) {
-      alert('Please enter valid prices greater than zero.');
+      appendPricesResponse(makeAlertHtml('Please enter valid prices greater than zero.', 'danger'));
       return;
     }
     if (isNaN(deluxeRooms) || isNaN(doubleRooms) || isNaN(singleRooms) || deluxeRooms < 1 || doubleRooms < 1 || singleRooms < 1) {
-      alert('Please enter valid room counts (at least 1).');
+      appendPricesResponse(makeAlertHtml('Please enter valid room counts (at least 1).', 'danger'));
       return;
     }
     if (isNaN(deluxeDiscountPct) || deluxeDiscountPct < 0 || deluxeDiscountPct > 90 || isNaN(taxPct) || taxPct < 0 || taxPct > 50) {
-      alert('Discount must be 0–90% and tax must be 0–50%.');
+      appendPricesResponse(makeAlertHtml('Discount must be 0–90% and tax must be 0–50%.', 'danger'));
       return;
     }
     saveRoomPrices(deluxe, dbl, single, deluxeRooms, doubleRooms, singleRooms, deluxeDiscountPct, taxPct);
@@ -314,7 +326,8 @@ $(document).ready(function () {
     let fullname = $('#editCustomerFullname').val().trim();
     let phone    = $('#editCustomerPhone').val().trim();
     if (!cid || !fullname) {
-      alert('Name is required.');
+      $('#editCustomerModal').modal('hide');
+      appendCustomerResponse(makeAlertHtml('Name is required.', 'danger'));
       return;
     }
     $.ajax({
@@ -326,7 +339,8 @@ $(document).ready(function () {
       appendCustomerResponse(response);
       setTimeout(location.reload.bind(location), 2500);
     }).fail(function () {
-      alert('Network error. Could not update customer. Please try again.');
+      $('#editCustomerModal').modal('hide');
+      appendCustomerResponse(makeAlertHtml('Network error. Could not update customer. Please try again.', 'danger'));
     });
   });
 
@@ -342,7 +356,8 @@ $(document).ready(function () {
   $('#deleteCustomerConfirmBtn').on('click', function () {
     let cid = $('#deleteCustomerCid').val();
     if (!cid) {
-      alert('Invalid customer ID.');
+      $('#deleteCustomerModal').modal('hide');
+      appendCustomerResponse(makeAlertHtml('Invalid customer ID.', 'danger'));
       return;
     }
     $.ajax({
@@ -354,7 +369,8 @@ $(document).ready(function () {
       appendCustomerResponse(response);
       setTimeout(location.reload.bind(location), 2500);
     }).fail(function () {
-      alert('Network error. Could not delete customer. Please try again.');
+      $('#deleteCustomerModal').modal('hide');
+      appendCustomerResponse(makeAlertHtml('Network error. Could not delete customer. Please try again.', 'danger'));
     });
   });
 });

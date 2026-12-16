@@ -71,28 +71,37 @@ function submitMultiStepRsvn () {
         data: d
       }).done(function (response) {
         try {
-          let out = JSON.parse(response);
+          let out = (typeof response === 'string') ? JSON.parse(response) : response;
           $(multiStepRsvnFormId).find('.alert').remove();
           $(multiStepRsvnFormId).prepend(out.response);
           submitBtn.textContent = 'Submit';
+          if (out.bookingToken) {
+            $('input[name="bookingToken"]').val(out.bookingToken);
+          }
           if (out.success !== 'true') {
             // Re-enable button so user can correct and retry
             submitBtn.disabled = false;
           } else {
             submitBtn.textContent = 'Saved';
-            const view = document.createElement('a');
-            view.href = 'index.php?booked=1#my-reservations-div';
-            view.className = 'btn btn-success ml-2';
-            view.textContent = 'View my reservations';
-            view.addEventListener('click', function (event) {
-              event.preventDefault();
-              window.location.assign('index.php?booked=' + Date.now() + '#my-reservations-div');
-            });
-            submitBtn.parentNode.appendChild(view);
+            $(multiStepRsvnFormId).data('submitted', true);
+            if (typeof window.refreshAvailabilitySummary === 'function') {
+              window.refreshAvailabilitySummary(d.start, d.end);
+            }
+            if (!$(submitBtn.parentNode).find('.view-my-rsvn-link').length) {
+              const view = document.createElement('a');
+              view.href = 'index.php?booked=1#my-reservations-div';
+              view.className = 'btn btn-success btn-sm ml-2 view-my-rsvn-link';
+              view.textContent = 'View my reservations';
+              view.addEventListener('click', function (event) {
+                event.preventDefault();
+                window.location.assign('index.php?booked=' + Date.now() + '#my-reservations-div');
+              });
+              submitBtn.parentNode.appendChild(view);
+            }
           }
         } catch (e) {
           $(multiStepRsvnFormId).find('.alert').remove();
-          $(multiStepRsvnFormId).prepend(response);
+          $(multiStepRsvnFormId).prepend(typeof response === 'string' ? response : '<div class="alert alert-danger">Unexpected response from server.</div>');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Submit';
         }
@@ -128,13 +137,22 @@ function rsvnNextPrev (n) {
   showTab(currentTab);
 }
 
+function showRsvnError (message) {
+  $(multiStepRsvnFormId).find('.alert').remove();
+  const alertEl = $('<div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert"></div>').text(message);
+  alertEl.append('<button type="button" class="close py-1" data-dismiss="alert"><span>&times;</span></button>');
+  $(multiStepRsvnFormId).prepend(alertEl);
+}
+
 function validateRsvnForm () {
   let tab = document.getElementsByClassName('rsvnTab');
   let valid = true;
+  $(multiStepRsvnFormId).find('.alert').remove();
   const startValue = $('input[name="startDate"]').val();
   const endValue = $('input[name="endDate"]').val();
   if (currentTab === 0 && startValue && endValue && endValue <= startValue) {
-    alert('Check-out must be after check-in.');
+    $('#endDate').addClass('invalid');
+    showRsvnError('Check-out date must be after check-in date.');
     return false;
   }
   let inputs = tab[currentTab].getElementsByTagName('input');
@@ -148,7 +166,8 @@ function validateRsvnForm () {
   }
   if (currentTab === 0 && startValue && endValue &&
       (new Date(endValue) - new Date(startValue)) / 86400000 > 365) {
-    alert('A reservation cannot exceed 365 nights.');
+    $('#endDate').addClass('invalid');
+    showRsvnError('A reservation cannot exceed 365 nights.');
     return false;
   }
   const requests = document.querySelector('textarea[name="specialRequests"]');
@@ -159,9 +178,11 @@ function validateRsvnForm () {
 
   let selects = tab[currentTab].getElementsByTagName('select');
   for (let i = 0; i < selects.length; i++) {
+    selects[i].classList.remove('invalid');
     if (selects[i].hasAttribute('required')) {
       if (selects[i].value === '') {
-        selects[i].className += ' invalid';
+        selects[i].classList.add('invalid');
+        selects[i].reportValidity();
         valid = false;
       }
     }
@@ -175,6 +196,36 @@ function validateRsvnForm () {
   }
   return valid;
 }
+
+$(document).ready(function () {
+  $('#startDate').on('change', function () {
+    const startVal = $(this).val();
+    if (!startVal) return;
+    const d = new Date(startVal + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 1);
+    const minEnd = d.toISOString().slice(0, 10);
+    const endEl = $('#endDate');
+    endEl.attr('min', minEnd);
+    if (!endEl.val() || endEl.val() <= startVal) {
+      endEl.val(minEnd);
+    }
+  });
+
+  $('.book-now-modal-lg').on('hidden.bs.modal', function () {
+    const form = $(multiStepRsvnFormId);
+    if (form.data('submitted')) {
+      form.data('submitted', false);
+      form.find('.alert').remove();
+      $('.view-my-rsvn-link').remove();
+      const submitBtn = document.getElementById('rsvnNextBtn');
+      if (submitBtn) submitBtn.disabled = false;
+    }
+    const tabs = document.getElementsByClassName('rsvnTab');
+    for (let i = 0; i < tabs.length; i++) tabs[i].style.display = 'none';
+    currentTab = 0;
+    showTab(0);
+  });
+});
 
 class ReservationCost {
   constructor (roomType, startDate, endDate) {
@@ -228,12 +279,16 @@ class ReservationCost {
 
   displayDiscount () {
     let el = document.getElementsByClassName('discountTxt')[0];
+    let row = document.getElementsByClassName('discountRow')[0];
     if (!el) return;
     let cfg = window.HOTEL_PRICING_CONFIG || { deluxeDiscountPct: 10, taxPct: 13 };
     let base = this.numNights() * this.priceByRoomType();
     let pct = this.roomType === 'Deluxe' ? Number(cfg.deluxeDiscountPct || 0) : 0;
     let discount = Math.round((base * (pct / 100) + Number.EPSILON) * 100) / 100;
     el.textContent = discount.toFixed(2);
+    if (row) {
+      row.style.setProperty('display', discount > 0 ? 'flex' : 'none', 'important');
+    }
   }
 
   displayTaxes () {

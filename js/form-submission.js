@@ -108,11 +108,9 @@ const loginSubmit = function () {
     data: loginData
   }).done(function (response) {
     try {
-      let resp = JSON.parse(response);
-      if (resp[0] === 1) {
-        let locHref = location.href;
-        let homePageLink = locHref.substring(0, locHref.lastIndexOf('/')) + '/index.php';
-        window.location.replace(homePageLink);
+      let resp = (typeof response === 'string') ? JSON.parse(response) : response;
+      if (resp && resp[0] === 1) {
+        window.location.replace('/index.php');
         return; // don't restore — page is navigating
       } else {
         $(formIds.login).find('.alert').remove();
@@ -137,9 +135,9 @@ const loginSubmit = function () {
 
 const clickSignOut = function () {
   $.post('logout.php').done(function () {
-    window.location.href = 'index.php';
+    window.location.href = '/index.php';
   }).fail(function () {
-    alert('Could not sign out. Reload the page and try again.');
+    window.location.reload();
   });
 };
 
@@ -152,7 +150,7 @@ const reservationSubmit = function () {
   }).done(function (response) {
     $(formIds.reservation).find('.alert').remove();
     try {
-      let out = JSON.parse(response);
+      let out = (typeof response === 'string') ? JSON.parse(response) : response;
       if (out.success === 'true') {
         $(formIds.reservation).prepend(out.response);
         $(formIds.reservation).find('input[type=submit]').prop('disabled', true);
@@ -183,7 +181,7 @@ const updateProfileSubmit = function () {
     }).done(function (response) {
       $(formIds.updateProfile).find('.alert').remove();
       try {
-        let out = JSON.parse(response);
+        let out = (typeof response === 'string') ? JSON.parse(response) : response;
         $(formIds.updateProfile).prepend(out.response);
         if (out.success === 'true') {
           $('#updatePassword, #updateCurrentPassword, #updatePasswordConfirm').val('').prop('required', false);

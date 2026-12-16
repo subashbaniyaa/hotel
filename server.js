@@ -563,10 +563,11 @@ app.post('/app/process_registration.php', requirePostCsrf, async (req, res, next
 });
 
 app.post('/app/process_reservation.php', requirePostCsrf, async (req, res, next) => {
-  const sendBooking = (success, message) => {
+  const sendBooking = (success, message, extra = {}) => {
     return res.json({
       success: success ? 'true' : 'false',
-      response: displayAlertV1(escapeHtml(message), success ? 'success' : 'danger')
+      response: displayAlertV1(escapeHtml(message), success ? 'success' : 'danger'),
+      ...extra
     });
   };
 
@@ -667,7 +668,8 @@ app.post('/app/process_reservation.php', requirePostCsrf, async (req, res, next)
     req.session.booking_token = randomToken();
     return sendBooking(
       true,
-      `Reservation #${saved.id} saved for ${nights} night(s). Total: Rs. ${amounts.totalPrice.toFixed(2)}. Awaiting hotel confirmation. Reload the page to view it in My Reservations.`
+      `Reservation #${saved.id} saved for ${nights} night(s). Total: Rs. ${amounts.totalPrice.toFixed(2)}. Awaiting hotel confirmation. Reload the page to view it in My Reservations.`,
+      { bookingToken: req.session.booking_token }
     );
   } catch (err) {
     next(err);

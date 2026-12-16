@@ -100,3 +100,41 @@ input.invalid, select.invalid {
         display: none !important;
     }
 }
+
+.box-shadow {
+    box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .05);
+}
+
+.feature-card-img {
+    height: 210px;
+    width: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.hero-jumbotron {
+    position: relative;
+    overflow: hidden;
+}
+
+.hero-bg-tower {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -48%);
+    width: auto;
+    height: 145%;
+    max-height: 820px;
+    opacity: 0.36;
+    filter: brightness(1.22) contrast(1.06);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 0;
+}
+
+.hero-jumbotron h1,
+.hero-jumbotron .lead {
+    text-shadow: 0 1px 14px rgba(233, 236, 239, 0.9);
+}
