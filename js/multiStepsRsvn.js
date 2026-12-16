@@ -226,10 +226,37 @@ class ReservationCost {
       this.startDateString + ' to ' + this.endDateString;
   }
 
+  displayDiscount () {
+    let el = document.getElementsByClassName('discountTxt')[0];
+    if (!el) return;
+    let cfg = window.HOTEL_PRICING_CONFIG || { deluxeDiscountPct: 10, taxPct: 13 };
+    let base = this.numNights() * this.priceByRoomType();
+    let pct = this.roomType === 'Deluxe' ? Number(cfg.deluxeDiscountPct || 0) : 0;
+    let discount = Math.round((base * (pct / 100) + Number.EPSILON) * 100) / 100;
+    el.textContent = discount.toFixed(2);
+  }
+
+  displayTaxes () {
+    let el = document.getElementsByClassName('taxesTxt')[0];
+    if (!el) return;
+    let cfg = window.HOTEL_PRICING_CONFIG || { deluxeDiscountPct: 10, taxPct: 13 };
+    let base = this.numNights() * this.priceByRoomType();
+    let discPct = this.roomType === 'Deluxe' ? Number(cfg.deluxeDiscountPct || 0) : 0;
+    let discount = Math.round((base * (discPct / 100) + Number.EPSILON) * 100) / 100;
+    let taxable = base - discount;
+    let tax = Math.round((taxable * (Number(cfg.taxPct || 0) / 100) + Number.EPSILON) * 100) / 100;
+    el.textContent = tax.toFixed(2);
+  }
+
   displayTotalCost () {
-    let totalRoomPrice = (this.numNights() * this.priceByRoomType());
-    let taxesTxt = document.getElementsByClassName('taxesTxt')[0].innerHTML;
-    document.getElementsByClassName('totalTxt')[0].innerHTML = (totalRoomPrice + parseInt(taxesTxt));
+    let cfg = window.HOTEL_PRICING_CONFIG || { deluxeDiscountPct: 10, taxPct: 13 };
+    let base = this.numNights() * this.priceByRoomType();
+    let discPct = this.roomType === 'Deluxe' ? Number(cfg.deluxeDiscountPct || 0) : 0;
+    let discount = Math.round((base * (discPct / 100) + Number.EPSILON) * 100) / 100;
+    let taxable = base - discount;
+    let tax = Math.round((taxable * (Number(cfg.taxPct || 0) / 100) + Number.EPSILON) * 100) / 100;
+    let total = Math.round((taxable + tax + Number.EPSILON) * 100) / 100;
+    document.getElementsByClassName('totalTxt')[0].textContent = total.toFixed(2);
   }
 
   displayAll () {
@@ -238,6 +265,8 @@ class ReservationCost {
     this.displayRoomPrice();
     this.displayNumNights();
     this.displayFromTo();
+    this.displayDiscount();
+    this.displayTaxes();
     this.displayTotalCost();
   }
 }

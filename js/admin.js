@@ -140,11 +140,20 @@ const saveNote = function (bookingId, notes) {
   });
 };
 
-const saveRoomPrices = function (deluxe, double, single) {
+const saveRoomPrices = function (deluxe, dbl, single, deluxeRooms, doubleRooms, singleRooms, deluxeDiscountPct, taxPct) {
   $.ajax({
     url: 'app/admin/manage_room_prices.php',
     type: 'post',
-    data: {deluxe: deluxe, double: double, single: single}
+    data: {
+      deluxe: deluxe,
+      double: dbl,
+      single: single,
+      deluxeRooms: deluxeRooms,
+      doubleRooms: doubleRooms,
+      singleRooms: singleRooms,
+      deluxeDiscountPct: deluxeDiscountPct,
+      taxPct: taxPct
+    }
   }).done(function (response) {
     $('#pricesContainer').find('.alert').remove();
     $('#pricesContainer').prepend(response);
@@ -262,16 +271,29 @@ $(document).ready(function () {
     }
   });
 
-  // Save room prices
+  // Save room prices, inventory, and pricing settings
   $('#savePricesBtn').on('click', function () {
-    let deluxe = parseInt($('#priceDeluxe').val());
-    let dbl = parseInt($('#priceDouble').val());
-    let single = parseInt($('#priceSingle').val());
+    let deluxe = parseInt($('#priceDeluxe').val(), 10);
+    let dbl = parseInt($('#priceDouble').val(), 10);
+    let single = parseInt($('#priceSingle').val(), 10);
+    let deluxeRooms = parseInt($('#roomsDeluxe').val(), 10);
+    let doubleRooms = parseInt($('#roomsDouble').val(), 10);
+    let singleRooms = parseInt($('#roomsSingle').val(), 10);
+    let deluxeDiscountPct = parseFloat($('#deluxeDiscountPct').val());
+    let taxPct = parseFloat($('#taxPct').val());
     if (isNaN(deluxe) || isNaN(dbl) || isNaN(single) || deluxe <= 0 || dbl <= 0 || single <= 0) {
       alert('Please enter valid prices greater than zero.');
       return;
     }
-    saveRoomPrices(deluxe, dbl, single);
+    if (isNaN(deluxeRooms) || isNaN(doubleRooms) || isNaN(singleRooms) || deluxeRooms < 1 || doubleRooms < 1 || singleRooms < 1) {
+      alert('Please enter valid room counts (at least 1).');
+      return;
+    }
+    if (isNaN(deluxeDiscountPct) || deluxeDiscountPct < 0 || deluxeDiscountPct > 90 || isNaN(taxPct) || taxPct < 0 || taxPct > 50) {
+      alert('Discount must be 0–90% and tax must be 0–50%.');
+      return;
+    }
+    saveRoomPrices(deluxe, dbl, single, deluxeRooms, doubleRooms, singleRooms, deluxeDiscountPct, taxPct);
   });
 
   // ---- CUSTOMER: Edit ----

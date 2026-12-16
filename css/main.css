@@ -76,3 +76,27 @@ input.invalid, select.invalid {
     background-color: #ffdddd;
 }
 
+@media print {
+    body.printing-receipt > * {
+        display: none !important;
+    }
+    body.printing-receipt > main {
+        display: block !important;
+    }
+    body.printing-receipt main > *:not(#receiptModal) {
+        display: none !important;
+    }
+    body.printing-receipt #receiptModal {
+        position: static !important;
+        display: block !important;
+        opacity: 1 !important;
+    }
+    body.printing-receipt #receiptModal .modal-dialog {
+        max-width: 100% !important;
+        margin: 0 !important;
+    }
+    body.printing-receipt #receiptModal .modal-header .close,
+    body.printing-receipt #receiptModal .modal-footer {
+        display: none !important;
+    }
+}

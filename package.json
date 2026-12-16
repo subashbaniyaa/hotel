@@ -14,11 +14,19 @@
   "author": "Raymart De Guzman <raymart54@gmail.com>",
   "private": false,
   "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check src/store.js && node --check src/helpers.js && node --check src/db/oracleAdapter.js",
+    "lint": "node --check server.js && node --check src/store.js && node --check src/helpers.js && node --check src/db/oracleAdapter.js",
     "eslint": "eslint js/*.js"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "bootstrap": "^4.1.0",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
     "jquery": "^3.3.1",
+    "oracledb": "^26.1.0",
     "popper.js": "^1.14.3",
     "vue": "^2.1.10"
   },

@@ -1,0 +1,154 @@
+'use strict';
+
+const crypto = require('crypto');
+
+function escapeHtml (value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function displayAlertV1 (msg, type) {
+  return `<div class="alert alert-${type} alert-dismissible fade show" role="alert">\n` +
+    `          ${msg}\n` +
+    `          <button type="button" class="close" data-dismiss="alert" aria-label="Close">\n` +
+    `            <span aria-hidden="true">&times;</span>\n` +
+    `          </button>\n` +
+    `        </div>`;
+}
+
+function dateToday (plusDays = 0) {
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + Number(plusDays || 0));
+  const y = target.getFullYear();
+  const m = String(target.getMonth() + 1).padStart(2, '0');
+  const d = String(target.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isValidEmail (email) {
+  if (typeof email !== 'string' || email.length === 0 || Buffer.byteLength(email, 'utf8') > 50) {
+    return false;
+  }
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function passwordError (password) {
+  if (typeof password !== 'string') {
+    return 'Password is required.';
+  }
+  if (password.includes('\0')) {
+    return 'Passwords cannot contain a null character.';
+  }
+  const charLen = [...password].length;
+  const byteLen = Buffer.byteLength(password, 'utf8');
+  if (charLen < 8 || byteLen > 72) {
+    return 'Use at least 8 characters and no more than 72 UTF-8 bytes for your password.';
+  }
+  return null;
+}
+
+function parseIsoDate (str) {
+  if (typeof str !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return null;
+  }
+  const [y, m, d] = str.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+
+function diffDays (startStr, endStr) {
+  const s = parseIsoDate(startStr);
+  const e = parseIsoDate(endStr);
+  if (!s || !e) return 0;
+  return Math.round((e.getTime() - s.getTime()) / 86400000);
+}
+
+function formatTime12h (isoTimestamp) {
+  if (!isoTimestamp) return '—';
+  const d = new Date(isoTimestamp);
+  if (Number.isNaN(d.getTime())) return '—';
+  let hours = d.getHours();
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  return `${String(hours).padStart(2, '0')}:${mins} ${ampm}`;
+}
+
+function effectiveStatus (status, start, end) {
+  const upper = String(status || '').toUpperCase();
+  if (upper === 'CONFIRMED' && start && end) {
+    const today = dateToday(0);
+    if (today > end) return 'CHECKED OUT';
+    if (today >= start && today <= end) return 'CHECKED IN';
+  }
+  return upper;
+}
+
+function round2 (num) {
+  return Math.round((Number(num) + Number.EPSILON) * 100) / 100;
+}
+
+function calculateBookingAmounts ({ type, rate, nights, settings }) {
+  const baseAmount = round2(Number(rate) * Number(nights));
+  const isDeluxe = String(type || '').toLowerCase() === 'deluxe';
+  const discountPct = isDeluxe ? Number(settings?.deluxeDiscountPct ?? 10) : 0;
+  const taxPct = Number(settings?.taxPct ?? 13);
+  const discountAmount = round2(baseAmount * (discountPct / 100));
+  const taxableAmount = round2(baseAmount - discountAmount);
+  const taxAmount = round2(taxableAmount * (taxPct / 100));
+  const totalPrice = round2(taxableAmount + taxAmount);
+  return {
+    baseAmount,
+    discountPct,
+    discountAmount,
+    taxPct,
+    taxAmount,
+    totalPrice
+  };
+}
+
+function toCsvCell (value) {
+  let str = String(value ?? '');
+  // Prevent CSV formula injection in spreadsheet apps
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function randomToken () {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function safeTimingEqual (a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+module.exports = {
+  escapeHtml,
+  displayAlertV1,
+  dateToday,
+  isValidEmail,
+  passwordError,
+  parseIsoDate,
+  diffDays,
+  formatTime12h,
+  effectiveStatus,
+  round2,
+  calculateBookingAmounts,
+  toCsvCell,
+  randomToken,
+  safeTimingEqual
+};
