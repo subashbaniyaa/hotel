@@ -133,16 +133,20 @@ input.form-control:disabled {
     -webkit-user-select: none;
 }
 
-/* Consistent table font and heading box structure matching room card headings */
-.table {
+/* Consistent table font across all tables: same font in headings and contents, non-bold contents */
+.table,
+table.dataTable,
+.dataTables_wrapper {
     font-family: inherit;
     font-size: 0.95rem;
+    font-weight: 400;
 }
 
 .table thead th,
-table.dataTable thead th {
+table.dataTable thead th,
+.table.table-sm thead th {
     font-family: inherit;
-    font-size: 0.98rem;
+    font-size: 0.95rem;
     font-weight: 600;
     line-height: 1.25;
     letter-spacing: 0.01em;
@@ -161,18 +165,32 @@ table.dataTable thead > tr > th.sorting_desc {
 
 .table.table-sm thead th {
     padding: 0.5rem 0.65rem;
-    font-size: 0.95rem;
 }
 
 .table tbody td,
-.table tbody th {
+.table tbody th,
+.table tbody th[scope="row"],
+.table tbody td strong,
+.table tbody td b,
+table.dataTable tbody td,
+table.dataTable tbody th,
+table.dataTable tbody th[scope="row"] {
     font-family: inherit;
+    font-size: 0.95rem;
     font-weight: 400;
     vertical-align: middle;
 }
 
-.table tbody th[scope="row"] {
-    font-weight: 600;
+.table tbody .form-control,
+.table tbody .input-group-text {
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 400;
+}
+
+.table tbody .btn {
+    font-family: inherit;
+    font-weight: 400;
 }
 
 table.dataTable thead th.text-hide,
