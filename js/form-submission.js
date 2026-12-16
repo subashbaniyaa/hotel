@@ -78,25 +78,23 @@ const registrationSubmit = function () {
   var restore = setLoading('input[name="registerSubmitBtn"]', 'Registering…');
   let registrationData = formData.registration();
   registrationData.submitBtn = 'updatebtn';
-  {
-    $.ajax({
-      url: 'app/process_registration.php',
-      type: 'post',
-      data: registrationData
-    }).done(function (response) {
-      $(formIds.register).find('.alert').remove();
-      $(formIds.register).prepend(response);
-    }).fail(function () {
-      $(formIds.register).find('.alert').remove();
-      $(formIds.register).prepend(
-        '<div class="alert alert-danger alert-dismissible fade show" role="alert">' +
-        'A network error occurred. Please check your connection and try again.' +
-        '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
-      );
-    }).always(function () {
-      restore();
-    });
-  }
+  $.ajax({
+    url: 'app/process_registration.php',
+    type: 'post',
+    data: registrationData
+  }).done(function (response) {
+    $(formIds.register).find('.alert').remove();
+    $(formIds.register).prepend(response);
+  }).fail(function () {
+    $(formIds.register).find('.alert').remove();
+    $(formIds.register).prepend(
+      '<div class="alert alert-danger alert-dismissible fade show" role="alert">' +
+      'A network error occurred. Please check your connection and try again.' +
+      '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
+    );
+  }).always(function () {
+    restore();
+  });
 };
 
 const loginSubmit = function () {
@@ -151,8 +149,8 @@ const reservationSubmit = function () {
     $(formIds.reservation).find('.alert').remove();
     try {
       let out = (typeof response === 'string') ? JSON.parse(response) : response;
+      $(formIds.reservation).prepend(out.response);
       if (out.success === 'true') {
-        $(formIds.reservation).prepend(out.response);
         $(formIds.reservation).find('input[type=submit]').prop('disabled', true);
       }
     } catch (string) {
@@ -173,33 +171,31 @@ const updateProfileSubmit = function () {
   let updateData = formData.updateProfile();
   updateData.submitBtn = 'updatebtn';
 
-  {
-    $.ajax({
-      url: 'app/process_update_profile.php',
-      type: 'post',
-      data: updateData
-    }).done(function (response) {
-      $(formIds.updateProfile).find('.alert').remove();
-      try {
-        let out = (typeof response === 'string') ? JSON.parse(response) : response;
-        $(formIds.updateProfile).prepend(out.response);
-        if (out.success === 'true') {
-          $('#updatePassword, #updateCurrentPassword, #updatePasswordConfirm').val('').prop('required', false);
-        }
-      } catch (e) {
-        $(formIds.updateProfile).prepend(response);
+  $.ajax({
+    url: 'app/process_update_profile.php',
+    type: 'post',
+    data: updateData
+  }).done(function (response) {
+    $(formIds.updateProfile).find('.alert').remove();
+    try {
+      let out = (typeof response === 'string') ? JSON.parse(response) : response;
+      $(formIds.updateProfile).prepend(out.response);
+      if (out.success === 'true') {
+        $('#updatePassword, #updateCurrentPassword, #updatePasswordConfirm').val('').prop('required', false);
       }
-      restore();
-    }).fail(function () {
-      $(formIds.updateProfile).find('.alert').remove();
-      $(formIds.updateProfile).prepend(
-        '<div class="alert alert-danger alert-dismissible fade show" role="alert">' +
-        'A network error occurred. Please check your connection and try again.' +
-        '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
-      );
-      restore();
-    });
-  }
+    } catch (e) {
+      $(formIds.updateProfile).prepend(response);
+    }
+    restore();
+  }).fail(function () {
+    $(formIds.updateProfile).find('.alert').remove();
+    $(formIds.updateProfile).prepend(
+      '<div class="alert alert-danger alert-dismissible fade show" role="alert">' +
+      'A network error occurred. Please check your connection and try again.' +
+      '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
+    );
+    restore();
+  });
 };
 
 $(document).ready(function () {

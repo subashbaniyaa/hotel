@@ -197,6 +197,16 @@
                    aria-controls="roomprices" aria-selected="false">Update Room Price
                 </a>
             </li>
+            <li class="nav-item">
+                <a class="nav-link" id="reviews-tab" data-toggle="tab" href="#reviews" role="tab"
+                   aria-controls="reviews" aria-selected="false">Guest Reviews (<%= allReviews ? allReviews.length : 0 %>)
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" id="emails-tab" data-toggle="tab" href="#emails" role="tab"
+                   aria-controls="emails" aria-selected="false">Email Notifications (<%= allEmailLogs ? allEmailLogs.length : 0 %>)
+                </a>
+            </li>
         </ul>
         <div class="tab-content py-3" id="adminTabContent">
             <div class="tab-pane fade show active" id="reservation" role="tabpanel" aria-labelledby="reservation-tab">
@@ -234,7 +244,7 @@
                                 <td>Rs. <%= Number(v.total_price || 0).toFixed(2) %></td>
                                 <td><%= v.timestamp ? formatTime12h(v.timestamp) : '—' %></td>
                                 <td><%= effStatus %></td>
-                                <td style="max-width:200px;word-wrap:break-word;white-space:normal;">
+                                <td data-note="<%= v.notes || '' %>" style="max-width:200px;word-wrap:break-word;white-space:normal;">
                                     <% if (v.notes) { %><%= v.notes %><% } else { %><span class="text-muted small">NA</span><% } %>
                                 </td>
                             </tr>
@@ -261,6 +271,7 @@
                             <input type="radio" name="viewOption" value="cancelled">&nbsp;Cancelled<br>
                             <input type="radio" name="viewOption" value="checked in">&nbsp;Checked&nbsp;In&nbsp;
                             <input type="radio" name="viewOption" value="checked out">&nbsp;Checked&nbsp;Out&nbsp;
+                            <input type="radio" name="viewOption" value="expired">&nbsp;Expired&nbsp;
                             <input type="radio" name="viewOption" value="all" checked>&nbsp;All
                         </div>
                     </div>
@@ -287,7 +298,7 @@
                         <% allCustomer.forEach(function (value, key) { %>
                         <tr>
                             <th scope="row"><%= (key + 1) %></th>
-                            <td><%= value.fullname %></td>
+                            <td><%= value.fullname %><% if (value.isadmin === 1) { %> <span class="badge badge-secondary ml-1">Admin</span><% } %></td>
                             <td><%= value.email %></td>
                             <td><%= value.phone %></td>
                             <td>
@@ -296,15 +307,18 @@
                                     data-fullname="<%= value.fullname %>"
                                     data-email="<%= value.email %>"
                                     data-phone="<%= value.phone %>"
-                                    title="Edit customer">
+                                    data-isadmin="<%= value.isadmin === 1 ? '1' : '0' %>"
+                                    title="<%= value.isadmin === 1 ? 'Update admin details' : 'Edit customer' %>">
                                     Update
                                 </button>
-                                <button type="button" class="btn btn-sm btn-danger delete-customer-btn"
-                                    data-cid="<%= value.cid %>"
-                                    data-name="<%= value.fullname %>"
-                                    title="Delete customer">
-                                    Delete
-                                </button>
+                                <% if (value.isadmin !== 1) { %>
+                                    <button type="button" class="btn btn-sm btn-danger delete-customer-btn"
+                                        data-cid="<%= value.cid %>"
+                                        data-name="<%= value.fullname %>"
+                                        title="Delete customer">
+                                        Delete
+                                    </button>
+                                <% } %>
                             </td>
                         </tr>
                         <% }); %>
@@ -407,6 +421,92 @@
                     </button>
                 </div>
             </div>
+
+            <div class="tab-pane fade" id="reviews" role="tabpanel" aria-labelledby="reviews-tab">
+                <div id="reviewsTableContainer"></div>
+                <div class="table-responsive">
+                    <table id="reviewsTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
+                        <thead class="thead-dark">
+                        <tr>
+                            <th scope="col">S. No.</th>
+                            <th scope="col">Booking #</th>
+                            <th scope="col">Guest</th>
+                            <th scope="col">Room Type</th>
+                            <th scope="col">Rating</th>
+                            <th scope="col">Title</th>
+                            <th scope="col">Comment</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Action</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <% if (allReviews && allReviews.length > 0) { %>
+                            <% allReviews.forEach(function (rv, idx) { %>
+                            <tr>
+                                <th scope="row"><%= (idx + 1) %></th>
+                                <td>#<%= rv.booking_id %></td>
+                                <td><%= rv.guest_name %></td>
+                                <td><%= rv.room_type %></td>
+                                <td><%= rv.rating %> / 5</td>
+                                <td><%= rv.title %></td>
+                                <td style="max-width:260px;word-wrap:break-word;white-space:normal;"><%= rv.comment %></td>
+                                <td><%= rv.created_at ? String(rv.created_at).slice(0, 10) : '—' %></td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-danger delete-review-btn"
+                                        data-review-id="<%= rv.id %>"
+                                        data-guest="<%= rv.guest_name %>">
+                                        Delete
+                                    </button>
+                                </td>
+                            </tr>
+                            <% }); %>
+                        <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="emails" role="tabpanel" aria-labelledby="emails-tab">
+                <div id="emailsTableContainer"></div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                    <div class="text-muted small mb-2 mb-md-0">
+                        Delivery Mode: <%= smtpConfigured ? 'SMTP Configured (external emails active)' : 'In-App Notification Log (set SMTP_HOST, SMTP_USER, SMTP_PASS in .env for external SMTP)' %>
+                    </div>
+                    <button type="button" id="sendRemindersBtn" class="btn btn-outline-primary btn-sm">
+                        <i class="far fa-bell mr-1"></i>Send Check-in Reminders
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table id="emailsTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
+                        <thead class="thead-dark">
+                        <tr>
+                            <th scope="col">S. No.</th>
+                            <th scope="col">Booking #</th>
+                            <th scope="col">Recipient</th>
+                            <th scope="col">Event</th>
+                            <th scope="col">Subject</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Sent At</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <% if (allEmailLogs && allEmailLogs.length > 0) { %>
+                            <% allEmailLogs.forEach(function (mail, idx) { %>
+                            <tr>
+                                <th scope="row"><%= (idx + 1) %></th>
+                                <td><%= mail.booking_id ? ('#' + mail.booking_id) : '—' %></td>
+                                <td><%= mail.recipient_email %></td>
+                                <td><%= mail.event_type %></td>
+                                <td><%= mail.subject %></td>
+                                <td><%= mail.status %></td>
+                                <td><%= mail.created_at ? String(mail.created_at).replace('T', ' ').slice(0, 19) : '—' %></td>
+                            </tr>
+                            <% }); %>
+                        <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -488,7 +588,7 @@
                     <input type="hidden" id="notesBookingId">
                     <div class="form-group">
                         <label for="notesTextarea">Note / Internal remark for this reservation:</label>
-                        <textarea class="form-control" id="notesTextarea" rows="4"
+                        <textarea class="form-control" id="notesTextarea" rows="4" maxlength="500"
                                   placeholder="e.g. Guest requested early check-in, VIP treatment, room on upper floor..."></textarea>
                     </div>
                 </div>
@@ -516,7 +616,7 @@
                     <input type="hidden" id="editCustomerCid">
                     <div class="form-group">
                         <label for="editCustomerFullname">Full Name</label>
-                        <input type="text" class="form-control" id="editCustomerFullname" placeholder="Full name">
+                        <input type="text" class="form-control" id="editCustomerFullname" maxlength="100" placeholder="Full name">
                     </div>
                     <div class="form-group">
                         <label>Email</label>
@@ -525,7 +625,17 @@
                     </div>
                     <div class="form-group">
                         <label for="editCustomerPhone">Phone</label>
-                        <input type="text" class="form-control" id="editCustomerPhone" placeholder="Phone number">
+                        <input type="text" class="form-control" id="editCustomerPhone" maxlength="25" placeholder="Phone number">
+                    </div>
+                    <div id="editCustomerPasswordGroup" style="display:none;">
+                        <div class="form-group">
+                            <label for="editCustomerNewPassword">New Password <small class="text-muted">(leave blank to keep current)</small></label>
+                            <input type="password" class="form-control" id="editCustomerNewPassword" minlength="8" maxlength="72" autocomplete="new-password" placeholder="Optional new password">
+                        </div>
+                        <div class="form-group mb-0">
+                            <label for="editCustomerConfirmPassword">Confirm New Password</label>
+                            <input type="password" class="form-control" id="editCustomerConfirmPassword" maxlength="72" autocomplete="new-password" placeholder="Confirm new password">
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -555,6 +665,28 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-danger" id="deleteCustomerConfirmBtn">Yes, Delete</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Review Delete Modal -->
+    <div class="modal fade" id="deleteReviewModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="fas fa-trash-alt mr-2"></i>Delete Review</h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the review by <strong id="deleteReviewGuest"></strong>?</p>
+                    <input type="hidden" id="deleteReviewId">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-danger" id="deleteReviewConfirmBtn">Yes, Delete</button>
                     <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
                 </div>
             </div>

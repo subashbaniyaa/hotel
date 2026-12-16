@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
-const { initOraclePool, oracleStore } = require('./db/oracleAdapter');
+const { initOraclePool, closeOraclePool, oracleStore } = require('./db/oracleAdapter');
 
 function loadDotEnvIfPresent () {
   const envPath = path.join(__dirname, '..', '.env');
@@ -52,7 +52,133 @@ const customers = new Map([
   }]
 ]);
 
-const bookings = new Map();
+const { dateToday, calculateBookingAmounts } = require('./helpers');
+
+function isoDaysAgo (days) {
+  return new Date(Date.now() - days * 86400000).toISOString();
+}
+
+const seedBooking1Start = dateToday(-10);
+const seedBooking1End = dateToday(-8);
+const seedBooking1Amounts = calculateBookingAmounts({
+  type: 'Double',
+  rate: 180,
+  nights: 2,
+  settings: { deluxeDiscountPct: 10, taxPct: 13 }
+});
+
+const seedBooking2Start = dateToday(-4);
+const seedBooking2End = dateToday(-2);
+const seedBooking2Amounts = calculateBookingAmounts({
+  type: 'Deluxe',
+  rate: 250,
+  nights: 2,
+  settings: { deluxeDiscountPct: 10, taxPct: 13 }
+});
+
+const seedBooking3Start = dateToday(-6);
+const seedBooking3End = dateToday(-3);
+const seedBooking3Amounts = calculateBookingAmounts({
+  type: 'Deluxe',
+  rate: 250,
+  nights: 3,
+  settings: { deluxeDiscountPct: 10, taxPct: 13 }
+});
+
+const bookings = new Map([
+  [1, {
+    id: 1,
+    cid: 2,
+    status: 'CONFIRMED',
+    notes: 'Airport transfer requested',
+    start: seedBooking1Start,
+    end: seedBooking1End,
+    type: 'Double',
+    requirement: 'non smoking',
+    adults: 2,
+    children: 0,
+    requests: 'Quiet room on upper floor',
+    timestamp: isoDaysAgo(12),
+    hash: 'seed_booking_1',
+    nights: 2,
+    base_amount: seedBooking1Amounts.baseAmount,
+    discount_amount: seedBooking1Amounts.discountAmount,
+    tax_amount: seedBooking1Amounts.taxAmount,
+    total_price: seedBooking1Amounts.totalPrice,
+    booked_date: dateToday(-12)
+  }],
+  [2, {
+    id: 2,
+    cid: 2,
+    status: 'CONFIRMED',
+    notes: '',
+    start: seedBooking2Start,
+    end: seedBooking2End,
+    type: 'Deluxe',
+    requirement: 'non smoking',
+    adults: 2,
+    children: 1,
+    requests: 'Extra pillow',
+    timestamp: isoDaysAgo(5),
+    hash: 'seed_booking_2',
+    nights: 2,
+    base_amount: seedBooking2Amounts.baseAmount,
+    discount_amount: seedBooking2Amounts.discountAmount,
+    tax_amount: seedBooking2Amounts.taxAmount,
+    total_price: seedBooking2Amounts.totalPrice,
+    booked_date: dateToday(-5)
+  }],
+  [3, {
+    id: 3,
+    cid: 3,
+    status: 'CONFIRMED',
+    notes: 'Late check-out approved',
+    start: seedBooking3Start,
+    end: seedBooking3End,
+    type: 'Deluxe',
+    requirement: 'no preference',
+    adults: 2,
+    children: 0,
+    requests: '',
+    timestamp: isoDaysAgo(8),
+    hash: 'seed_booking_3',
+    nights: 3,
+    base_amount: seedBooking3Amounts.baseAmount,
+    discount_amount: seedBooking3Amounts.discountAmount,
+    tax_amount: seedBooking3Amounts.taxAmount,
+    total_price: seedBooking3Amounts.totalPrice,
+    booked_date: dateToday(-8)
+  }]
+]);
+
+const reviews = new Map([
+  [1, {
+    id: 1,
+    booking_id: 3,
+    cid: 3,
+    guest_name: 'Sushil',
+    room_type: 'Deluxe',
+    rating: 5,
+    title: 'Peaceful stay and attentive service',
+    comment: 'Spotless Deluxe room, quiet courtyard at night, and warm front-desk hospitality throughout our 3-night stay.',
+    created_at: isoDaysAgo(2)
+  }]
+]);
+
+const emailLogs = [
+  {
+    id: 1,
+    booking_id: 2,
+    cid: 2,
+    recipient_email: 'alsan@gmail.com',
+    event_type: 'BOOKING_CONFIRMED',
+    subject: 'Hotel Heritage — Reservation #2 Confirmed',
+    body: `Dear Alsan,\n\nGreat news! Your reservation at Hotel Heritage has been confirmed.\n\nReservation ID: #2\nRoom Type: Deluxe\nCheck-in: ${seedBooking2Start} (from 3:00 PM)\nCheck-out: ${seedBooking2End}\nDuration: 2 night(s)\nGuests: 2 adult(s), 1 child(ren)\nTotal Amount: Rs. ${seedBooking2Amounts.totalPrice.toFixed(2)}\n\nWarm regards,\nHotel Heritage\nTinkune, Kathmandu`,
+    delivery_mode: 'in_app',
+    status: 'LOGGED',
+    created_at: isoDaysAgo(5)
+  }
+];
 
 const roomPrices = new Map([
   ['deluxe', 250],
@@ -72,7 +198,9 @@ const hotelSettings = {
 };
 
 let nextCid = 4;
-let nextBookingId = 1;
+let nextBookingId = 4;
+let nextReviewId = 2;
+let nextEmailLogId = 2;
 let useOracle = false;
 
 async function initStore () {
@@ -161,6 +289,9 @@ const memoryStore = {
     customers.delete(id);
     for (const [bid, b] of bookings.entries()) {
       if (b.cid === id) bookings.delete(bid);
+    }
+    for (const [rid, rv] of reviews.entries()) {
+      if (rv.cid === id) reviews.delete(rid);
     }
     return true;
   },
@@ -287,8 +418,136 @@ const memoryStore = {
     return true;
   },
 
+  async updateBookingDates (id, { start, end, nights, base_amount, discount_amount, tax_amount, total_price }) {
+    const b = bookings.get(Number(id));
+    if (!b) return false;
+    b.start = start;
+    b.end = end;
+    b.nights = Number(nights);
+    b.base_amount = Number(base_amount);
+    b.discount_amount = Number(discount_amount);
+    b.tax_amount = Number(tax_amount);
+    b.total_price = Number(total_price);
+    return true;
+  },
+
   async deleteBooking (id) {
-    return bookings.delete(Number(id));
+    const bid = Number(id);
+    const deleted = bookings.delete(bid);
+    if (deleted) {
+      for (const [rid, rv] of reviews.entries()) {
+        if (rv.booking_id === bid) reviews.delete(rid);
+      }
+    }
+    return deleted;
+  },
+
+  async expirePastPendingBookings (todayStr) {
+    const expired = [];
+    for (const b of bookings.values()) {
+      if (String(b.status || '').toUpperCase() === 'PENDING' && b.end && todayStr > b.end) {
+        b.status = 'EXPIRED';
+        if (!String(b.notes || '').trim()) {
+          b.notes = 'Expired automatically (unapproved past check-out)';
+        }
+        expired.push({ ...b });
+      }
+    }
+    return expired;
+  },
+
+  async getAllReviews () {
+    return Array.from(reviews.values())
+      .map((rv) => {
+        const owner = customers.get(Number(rv.cid));
+        return { ...rv, guest_name: owner ? owner.fullname : (rv.guest_name || 'Guest') };
+      })
+      .sort((a, b) => {
+        const tDiff = new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+        return tDiff !== 0 ? tDiff : (b.id - a.id);
+      });
+  },
+
+  async getReviewByBookingId (bookingId) {
+    const bid = Number(bookingId);
+    for (const rv of reviews.values()) {
+      if (rv.booking_id === bid) {
+        const owner = customers.get(Number(rv.cid));
+        return { ...rv, guest_name: owner ? owner.fullname : (rv.guest_name || 'Guest') };
+      }
+    }
+    return null;
+  },
+
+  async createOrUpdateReview ({ booking_id, cid, guest_name, room_type, rating, title, comment }) {
+    const bid = Number(booking_id);
+    const owner = customers.get(Number(cid));
+    const resolvedName = guest_name || (owner ? owner.fullname : 'Guest');
+    for (const rv of reviews.values()) {
+      if (rv.booking_id === bid) {
+        rv.guest_name = resolvedName;
+        rv.rating = Number(rating);
+        rv.title = title;
+        rv.comment = comment;
+        rv.created_at = new Date().toISOString();
+        return { ...rv };
+      }
+    }
+    const id = nextReviewId++;
+    const record = {
+      id,
+      booking_id: bid,
+      cid: Number(cid),
+      guest_name: resolvedName,
+      room_type,
+      rating: Number(rating),
+      title,
+      comment,
+      created_at: new Date().toISOString()
+    };
+    reviews.set(id, record);
+    return { ...record };
+  },
+
+  async deleteReview (reviewId) {
+    return reviews.delete(Number(reviewId));
+  },
+
+  async createEmailLog ({ booking_id = null, cid = null, recipient_email, event_type, subject, body, delivery_mode = 'in_app', status = 'LOGGED' }) {
+    const record = {
+      id: nextEmailLogId++,
+      booking_id: booking_id != null ? Number(booking_id) : null,
+      cid: cid != null ? Number(cid) : null,
+      recipient_email,
+      event_type,
+      subject,
+      body,
+      delivery_mode,
+      status,
+      created_at: new Date().toISOString()
+    };
+    emailLogs.unshift(record);
+    return record;
+  },
+
+  async getAllEmailLogs () {
+    return [...emailLogs];
+  },
+
+  async getEmailLogsByCid (cid) {
+    const id = Number(cid);
+    return emailLogs.filter((item) => item.cid === id);
+  },
+
+  async hasReminderForBooking (bookingId, checkInDate = null) {
+    const bid = Number(bookingId);
+    return emailLogs.some((item) => {
+      if (item.booking_id !== bid || item.event_type !== 'CHECKIN_REMINDER') return false;
+      if (checkInDate) {
+        return item.body.includes(`Check-in: ${checkInDate}`);
+      }
+      return true;
+    });
   }
 };
 
@@ -296,7 +555,7 @@ function active () {
   return useOracle ? oracleStore : memoryStore;
 }
 
-async function getAvailability (startDate, endDate) {
+async function getAvailability (startDate, endDate, excludeBookingId = null) {
   const [prices, inventory, settings] = await Promise.all([
     active().getRoomPrices(),
     active().getRoomInventory(),
@@ -305,7 +564,7 @@ async function getAvailability (startDate, endDate) {
 
   const result = {};
   for (const [key, label] of [['deluxe', 'Deluxe'], ['double', 'Double'], ['single', 'Single']]) {
-    const booked = await active().countOverlappingBookings(label, startDate, endDate);
+    const booked = await active().countOverlappingBookings(label, startDate, endDate, excludeBookingId);
     const total = Number(inventory[key] || 0);
     result[key] = {
       total,
@@ -317,8 +576,16 @@ async function getAvailability (startDate, endDate) {
   return { rooms: result, settings };
 }
 
+async function closeStore () {
+  if (useOracle) {
+    await closeOraclePool();
+    useOracle = false;
+  }
+}
+
 module.exports = {
   initStore,
+  closeStore,
   getStorageMode,
   hashPassword,
   verifyPassword,
@@ -343,5 +610,15 @@ module.exports = {
   getBookingStatus: (...a) => active().getBookingStatus(...a),
   updateBookingStatus: (...a) => active().updateBookingStatus(...a),
   updateBookingNotes: (...a) => active().updateBookingNotes(...a),
-  deleteBooking: (...a) => active().deleteBooking(...a)
+  updateBookingDates: (...a) => active().updateBookingDates(...a),
+  deleteBooking: (...a) => active().deleteBooking(...a),
+  expirePastPendingBookings: (...a) => active().expirePastPendingBookings(...a),
+  getAllReviews: (...a) => active().getAllReviews(...a),
+  getReviewByBookingId: (...a) => active().getReviewByBookingId(...a),
+  createOrUpdateReview: (...a) => active().createOrUpdateReview(...a),
+  deleteReview: (...a) => active().deleteReview(...a),
+  createEmailLog: (...a) => active().createEmailLog(...a),
+  getAllEmailLogs: (...a) => active().getAllEmailLogs(...a),
+  getEmailLogsByCid: (...a) => active().getEmailLogsByCid(...a),
+  hasReminderForBooking: (...a) => active().hasReminderForBooking(...a)
 };

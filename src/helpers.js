@@ -84,8 +84,11 @@ function formatTime12h (isoTimestamp) {
 
 function effectiveStatus (status, start, end) {
   const upper = String(status || '').toUpperCase();
+  const today = dateToday(0);
+  if (upper === 'PENDING' && end && today > end) {
+    return 'EXPIRED';
+  }
   if (upper === 'CONFIRMED' && start && end) {
-    const today = dateToday(0);
     if (today > end) return 'CHECKED OUT';
     if (today >= start && today <= end) return 'CHECKED IN';
   }
@@ -136,6 +139,22 @@ function safeTimingEqual (a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function truncateUtf8Bytes (value, maxBytes) {
+  const str = String(value ?? '');
+  const limit = Number(maxBytes);
+  if (!Number.isFinite(limit) || limit <= 0) return '';
+  if (Buffer.byteLength(str, 'utf8') <= limit) return str;
+  let result = '';
+  let usedBytes = 0;
+  for (const ch of str) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (usedBytes + chBytes > limit) break;
+    result += ch;
+    usedBytes += chBytes;
+  }
+  return result;
+}
+
 module.exports = {
   escapeHtml,
   displayAlertV1,
@@ -150,5 +169,6 @@ module.exports = {
   calculateBookingAmounts,
   toCsvCell,
   randomToken,
-  safeTimingEqual
+  safeTimingEqual,
+  truncateUtf8Bytes
 };

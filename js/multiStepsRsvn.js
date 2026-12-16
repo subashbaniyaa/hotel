@@ -1,7 +1,7 @@
 // Room prices are injected from the database; the server independently calculates totals.
-let DELUXE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.deluxe) ? window.ROOM_PRICES.deluxe : null;
-let DOUBLE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.double) ? window.ROOM_PRICES.double : null;
-let SINGLE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.single) ? window.ROOM_PRICES.single : null;
+let DELUXE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.deluxe) ? Number(window.ROOM_PRICES.deluxe) : 0;
+let DOUBLE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.double) ? Number(window.ROOM_PRICES.double) : 0;
+let SINGLE_PER_NIGHT = (window.ROOM_PRICES && window.ROOM_PRICES.single) ? Number(window.ROOM_PRICES.single) : 0;
 
 const multiStepRsvnFormId = '#multiStepRsvnForm';
 const multiStepRsvnformData = {
@@ -165,7 +165,7 @@ function validateRsvnForm () {
     }
   }
   if (currentTab === 0 && startValue && endValue &&
-      (new Date(endValue) - new Date(startValue)) / 86400000 > 365) {
+      (new Date(endValue + 'T00:00:00Z') - new Date(startValue + 'T00:00:00Z')) / 86400000 > 365) {
     $('#endDate').addClass('invalid');
     showRsvnError('A reservation cannot exceed 365 nights.');
     return false;
@@ -215,10 +215,15 @@ $(document).ready(function () {
     const form = $(multiStepRsvnFormId);
     if (form.data('submitted')) {
       form.data('submitted', false);
-      form.find('.alert').remove();
       $('.view-my-rsvn-link').remove();
       const submitBtn = document.getElementById('rsvnNextBtn');
       if (submitBtn) submitBtn.disabled = false;
+    }
+    form.find('.alert').remove();
+    form.find('.invalid').removeClass('invalid');
+    const steps = document.getElementsByClassName('step');
+    for (let i = 0; i < steps.length; i++) {
+      steps[i].classList.remove('finish');
     }
     const tabs = document.getElementsByClassName('rsvnTab');
     for (let i = 0; i < tabs.length; i++) tabs[i].style.display = 'none';
@@ -234,8 +239,8 @@ class ReservationCost {
     this.roomType = roomType;
     this.startDateString = startDate;
     this.endDateString = endDate;
-    this.startDate = new Date(startDate);
-    this.endDate = new Date(endDate);
+    this.startDate = new Date(startDate + 'T00:00:00Z');
+    this.endDate = new Date(endDate + 'T00:00:00Z');
   }
 
   priceByRoomType () {
@@ -325,3 +330,6 @@ class ReservationCost {
     this.displayTotalCost();
   }
 }
+
+window.rsvnNextPrev = rsvnNextPrev;
+window.submitMultiStepRsvn = submitMultiStepRsvn;

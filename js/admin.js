@@ -57,6 +57,7 @@ const confirmReservation = function () {
       appendResponse(makeAlertHtml('Please select at least one reservation.', 'warning'));
       return false;
     }
+    actions.confirm().modalYesBtn.prop('disabled', false);
     actions.confirm().modalId.modal('show');
     actions.confirm().modalYesBtn.off('click').click(function (e) {
       e.preventDefault();
@@ -65,6 +66,8 @@ const confirmReservation = function () {
   });
 };
 const confirmAjaxRequest = function (selectedItems) {
+  let btn = actions.confirm().modalYesBtn;
+  btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_reservation.php',
     type: 'post',
@@ -72,8 +75,13 @@ const confirmAjaxRequest = function (selectedItems) {
   }).done(function (response) {
     actions.confirm().modalId.modal('hide');
     appendResponse(response);
-    setTimeout(location.reload.bind(location), 3000);
+    if (String(response).indexOf('alert-danger') === -1 && String(response).indexOf('alert-warning') === -1) {
+      setTimeout(location.reload.bind(location), 2000);
+    } else {
+      btn.prop('disabled', false);
+    }
   }).fail(function () {
+    btn.prop('disabled', false);
     actions.confirm().modalId.modal('hide');
     appendResponse('<div class="alert alert-danger alert-dismissible fade show" role="alert">Network error. Could not confirm reservation(s). Please try again.<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>');
   });
@@ -84,6 +92,7 @@ const cancelReservation = function () {
       appendResponse(makeAlertHtml('Please select at least one reservation.', 'warning'));
       return false;
     }
+    actions.cancel().modalYesBtn.prop('disabled', false);
     actions.cancel().modalId.modal('show');
     actions.cancel().modalYesBtn.off('click').click(function (e) {
       e.preventDefault();
@@ -92,6 +101,8 @@ const cancelReservation = function () {
   });
 };
 const cancelAjaxRequest = function (selectedItems) {
+  let btn = actions.cancel().modalYesBtn;
+  btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_reservation.php',
     type: 'post',
@@ -99,8 +110,13 @@ const cancelAjaxRequest = function (selectedItems) {
   }).done(function (response) {
     actions.cancel().modalId.modal('hide');
     appendResponse(response);
-    setTimeout(location.reload.bind(location), 3000);
+    if (String(response).indexOf('alert-danger') === -1 && String(response).indexOf('alert-warning') === -1) {
+      setTimeout(location.reload.bind(location), 2000);
+    } else {
+      btn.prop('disabled', false);
+    }
   }).fail(function () {
+    btn.prop('disabled', false);
     actions.cancel().modalId.modal('hide');
     appendResponse('<div class="alert alert-danger alert-dismissible fade show" role="alert">Network error. Could not cancel reservation(s). Please try again.<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>');
   });
@@ -112,6 +128,7 @@ const deleteReservation = function () {
       appendResponse(makeAlertHtml('Please select at least one reservation to delete.', 'warning'));
       return false;
     }
+    actions.deleteReservation().modalYesBtn.prop('disabled', false);
     actions.deleteReservation().modalId.modal('show');
     actions.deleteReservation().modalYesBtn.off('click').click(function (e) {
       e.preventDefault();
@@ -120,6 +137,8 @@ const deleteReservation = function () {
   });
 };
 const deleteReservationAjaxRequest = function (selectedItems) {
+  let btn = actions.deleteReservation().modalYesBtn;
+  btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_reservation.php',
     type: 'post',
@@ -127,15 +146,21 @@ const deleteReservationAjaxRequest = function (selectedItems) {
   }).done(function (response) {
     actions.deleteReservation().modalId.modal('hide');
     appendResponse(response);
-    setTimeout(location.reload.bind(location), 3000);
+    if (String(response).indexOf('alert-warning') === -1 && String(response).indexOf('There must be an error') === -1) {
+      setTimeout(location.reload.bind(location), 2000);
+    } else {
+      btn.prop('disabled', false);
+    }
   }).fail(function () {
+    btn.prop('disabled', false);
     actions.deleteReservation().modalId.modal('hide');
     appendResponse('<div class="alert alert-danger alert-dismissible fade show" role="alert">Network error. Could not delete reservation(s). Please try again.<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>');
   });
 };
 
 const saveNote = function (bookingId, notes) {
-  // bookingId may be a scalar or an array (for bulk note from "With selected")
+  let btn = $('#saveNoteBtn');
+  btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_notes.php',
     type: 'post',
@@ -143,14 +168,21 @@ const saveNote = function (bookingId, notes) {
   }).done(function (response) {
     $('#notesModal').modal('hide');
     appendResponse(response);
-    setTimeout(location.reload.bind(location), 2500);
+    if (String(response).indexOf('alert-danger') === -1) {
+      setTimeout(location.reload.bind(location), 1800);
+    } else {
+      btn.prop('disabled', false);
+    }
   }).fail(function () {
+    btn.prop('disabled', false);
     $('#notesModal').modal('hide');
     appendResponse(makeAlertHtml('Failed to save note. Please try again.', 'danger'));
   });
 };
 
 const saveRoomPrices = function (deluxe, dbl, single, deluxeRooms, doubleRooms, singleRooms, deluxeDiscountPct, taxPct) {
+  let btn = $('#savePricesBtn');
+  btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_room_prices.php',
     type: 'post',
@@ -166,8 +198,13 @@ const saveRoomPrices = function (deluxe, dbl, single, deluxeRooms, doubleRooms, 
     }
   }).done(function (response) {
     appendPricesResponse(response);
-    setTimeout(location.reload.bind(location), 2000);
+    if (String(response).indexOf('alert-danger') === -1) {
+      setTimeout(location.reload.bind(location), 1800);
+    } else {
+      btn.prop('disabled', false);
+    }
   }).fail(function () {
+    btn.prop('disabled', false);
     appendPricesResponse(makeAlertHtml('Failed to update prices. Please try again.', 'danger'));
   });
 };
@@ -200,6 +237,8 @@ const viewRSVProws = {
           dt.column(8).search('^CHECKED IN$', true, false).draw();
         } else if (val === 'checked out') {
           dt.column(8).search('^CHECKED OUT$', true, false).draw();
+        } else if (val === 'expired') {
+          dt.column(8).search('^EXPIRED$', true, false).draw();
         } else {
           // 'all' — just clear the search filter, never destroy the table
           dt.column(8).search('').draw();
@@ -216,8 +255,8 @@ $(document).ready(function () {
   // Card footer clicks: switch to the right tab and apply status filter
   $('.card-footer[href]').on('click', function (e) {
     e.preventDefault();
-    var tabTarget = $(this).attr('href');          // e.g. '#reservation'
-    var filter    = $(this).data('filter') || '';  // 'confirmed' | 'pending' | 'cancelled' | 'all' | ''
+    var tabTarget = $(this).attr('href'); // e.g. '#reservation'
+    var filter = $(this).data('filter') || ''; // 'confirmed' | 'pending' | 'cancelled' | 'all' | ''
 
     // Switch to target tab
     $('#adminTab a[href="' + tabTarget + '"]').tab('show');
@@ -235,6 +274,8 @@ $(document).ready(function () {
   viewRSVProws.defaultConfig();
   viewRSVProws.main();
   $('#customerTable').DataTable();
+  $('#reviewsTable').DataTable();
+  $('#emailsTable').DataTable();
   confirmReservation();
   cancelReservation();
   deleteReservation();
@@ -257,9 +298,15 @@ $(document).ready(function () {
       return; // button is disabled anyway, but guard just in case
     }
     var ids = getBookIdFromSelected();
-    var currentNote = getSelectedItems().first().find('td').eq(8).text().trim();
+    var remarkCell = getSelectedItems().first().find('td').eq(8);
+    var currentNote = remarkCell.attr('data-note');
+    if (currentNote === undefined) {
+      currentNote = remarkCell.text().trim();
+      if (currentNote === 'NA') currentNote = '';
+    }
+    $('#saveNoteBtn').prop('disabled', false);
     $('#notesBookingId').val(ids[0]);
-    $('#notesTextarea').val(currentNote === 'NA' ? '' : currentNote);
+    $('#notesTextarea').val(currentNote);
     $('#notesModal').modal('show');
   });
 
@@ -310,35 +357,74 @@ $(document).ready(function () {
 
   // ---- CUSTOMER: Edit ----
   $(document).on('click', '.edit-customer-btn', function () {
-    let cid      = $(this).data('cid');
-    let fullname = $(this).data('fullname');
-    let email    = $(this).data('email');
-    let phone    = $(this).data('phone');
+    let cid = $(this).attr('data-cid') || '';
+    let fullname = $(this).attr('data-fullname') || '';
+    let email = $(this).attr('data-email') || '';
+    let phone = $(this).attr('data-phone') || '';
+    let isAdmin = $(this).attr('data-isadmin') === '1';
+    $('#saveCustomerEditBtn').prop('disabled', false);
     $('#editCustomerCid').val(cid);
     $('#editCustomerFullname').val(fullname);
     $('#editCustomerEmail').val(email);
     $('#editCustomerPhone').val(phone);
+    $('#editCustomerNewPassword').val('');
+    $('#editCustomerConfirmPassword').val('');
+    if (isAdmin) {
+      $('#editCustomerModal .modal-title').html('<i class="fas fa-user-edit mr-2"></i>Update Admin Details');
+      $('#editCustomerPasswordGroup').show();
+    } else {
+      $('#editCustomerModal .modal-title').html('<i class="fas fa-user-edit mr-2"></i>Edit Customer');
+      $('#editCustomerPasswordGroup').hide();
+    }
     $('#editCustomerModal').modal('show');
   });
 
   $('#saveCustomerEditBtn').on('click', function () {
-    let cid      = $('#editCustomerCid').val();
+    let btn = $(this);
+    let cid = $('#editCustomerCid').val();
     let fullname = $('#editCustomerFullname').val().trim();
-    let phone    = $('#editCustomerPhone').val().trim();
+    let phone = $('#editCustomerPhone').val().trim();
+    let newPassword = $('#editCustomerNewPassword').val();
+    let newPasswordConfirm = $('#editCustomerConfirmPassword').val();
     if (!cid || !fullname) {
       $('#editCustomerModal').modal('hide');
       appendCustomerResponse(makeAlertHtml('Name is required.', 'danger'));
       return;
     }
+    if ($('#editCustomerPasswordGroup').is(':visible') && newPassword !== '') {
+      if (newPassword.length < 8) {
+        $('#editCustomerModal').modal('hide');
+        appendCustomerResponse(makeAlertHtml('New password must be at least 8 characters.', 'danger'));
+        return;
+      }
+      if (newPassword !== newPasswordConfirm) {
+        $('#editCustomerModal').modal('hide');
+        appendCustomerResponse(makeAlertHtml('New passwords do not match.', 'danger'));
+        return;
+      }
+    }
+    btn.prop('disabled', true);
     $.ajax({
       url: 'app/admin/manage_customer.php',
       type: 'post',
-      data: {action: 'update', cid: cid, fullname: fullname, phone: phone}
+      data: {
+        action: 'update',
+        cid: cid,
+        fullname: fullname,
+        phone: phone,
+        newPassword: newPassword,
+        newPasswordConfirm: newPasswordConfirm
+      }
     }).done(function (response) {
       $('#editCustomerModal').modal('hide');
       appendCustomerResponse(response);
-      setTimeout(location.reload.bind(location), 2500);
+      if (String(response).indexOf('alert-danger') === -1) {
+        setTimeout(location.reload.bind(location), 1800);
+      } else {
+        btn.prop('disabled', false);
+      }
     }).fail(function () {
+      btn.prop('disabled', false);
       $('#editCustomerModal').modal('hide');
       appendCustomerResponse(makeAlertHtml('Network error. Could not update customer. Please try again.', 'danger'));
     });
@@ -346,20 +432,23 @@ $(document).ready(function () {
 
   // ---- CUSTOMER: Delete ----
   $(document).on('click', '.delete-customer-btn', function () {
-    let cid  = $(this).data('cid');
-    let name = $(this).data('name');
+    let cid = $(this).attr('data-cid') || '';
+    let name = $(this).attr('data-name') || '';
+    $('#deleteCustomerConfirmBtn').prop('disabled', false);
     $('#deleteCustomerCid').val(cid);
     $('#deleteCustomerName').text(name);
     $('#deleteCustomerModal').modal('show');
   });
 
   $('#deleteCustomerConfirmBtn').on('click', function () {
+    let btn = $(this);
     let cid = $('#deleteCustomerCid').val();
     if (!cid) {
       $('#deleteCustomerModal').modal('hide');
       appendCustomerResponse(makeAlertHtml('Invalid customer ID.', 'danger'));
       return;
     }
+    btn.prop('disabled', true);
     $.ajax({
       url: 'app/admin/manage_customer.php',
       type: 'post',
@@ -367,10 +456,71 @@ $(document).ready(function () {
     }).done(function (response) {
       $('#deleteCustomerModal').modal('hide');
       appendCustomerResponse(response);
-      setTimeout(location.reload.bind(location), 2500);
+      if (String(response).indexOf('alert-danger') === -1) {
+        setTimeout(location.reload.bind(location), 1800);
+      } else {
+        btn.prop('disabled', false);
+      }
     }).fail(function () {
+      btn.prop('disabled', false);
       $('#deleteCustomerModal').modal('hide');
       appendCustomerResponse(makeAlertHtml('Network error. Could not delete customer. Please try again.', 'danger'));
+    });
+  });
+
+  // ---- REVIEWS: Delete ----
+  $(document).on('click', '.delete-review-btn', function () {
+    $('#deleteReviewConfirmBtn').prop('disabled', false);
+    $('#deleteReviewId').val($(this).attr('data-review-id') || '');
+    $('#deleteReviewGuest').text($(this).attr('data-guest') || '');
+    $('#deleteReviewModal').modal('show');
+  });
+
+  $('#deleteReviewConfirmBtn').on('click', function () {
+    let btn = $(this);
+    let reviewId = $('#deleteReviewId').val();
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/delete_review.php',
+      type: 'post',
+      data: {reviewId: reviewId}
+    }).done(function (response) {
+      $('#deleteReviewModal').modal('hide');
+      $('#reviewsTableContainer').find('.alert').remove();
+      $('#reviewsTableContainer').prepend(response);
+      if (String(response).indexOf('alert-danger') === -1) {
+        setTimeout(location.reload.bind(location), 1800);
+      } else {
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#deleteReviewModal').modal('hide');
+      $('#reviewsTableContainer').find('.alert').remove();
+      $('#reviewsTableContainer').prepend(makeAlertHtml('Network error. Could not delete review.', 'danger'));
+    });
+  });
+
+  // ---- EMAILS: Send Upcoming Check-in Reminders ----
+  $('#sendRemindersBtn').on('click', function () {
+    let btn = $(this);
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/send_reminders.php',
+      type: 'post',
+      data: {}
+    }).done(function (response) {
+      $('#emailsTableContainer').find('.alert').remove();
+      $('#emailsTableContainer').prepend(response);
+      if (String(response).indexOf('alert-success') !== -1) {
+        setTimeout(location.reload.bind(location), 1800);
+      } else {
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#emailsTableContainer').find('.alert').remove();
+      $('#emailsTableContainer').prepend(makeAlertHtml('Network error. Could not dispatch reminders.', 'danger'));
     });
   });
 });

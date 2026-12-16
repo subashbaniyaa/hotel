@@ -1,6 +1,7 @@
 'use strict';
 
 const oracledb = require('oracledb');
+const { truncateUtf8Bytes } = require('../helpers');
 
 oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
 oracledb.autoCommit = true;
@@ -33,6 +34,14 @@ async function initOraclePool () {
     await conn.close();
   }
   return true;
+}
+
+async function closeOraclePool () {
+  if (pool) {
+    const activePool = pool;
+    pool = null;
+    await activePool.close(0);
+  }
 }
 
 async function withConnection (fn) {
@@ -126,41 +135,46 @@ const oracleStore = {
   },
 
   async createCustomer ({ fullname, email, passwordHash, phone = '', isadmin = 0 }) {
+    const safeName = truncateUtf8Bytes(fullname, 100);
+    const safeEmail = truncateUtf8Bytes(email, 50);
+    const safePhone = truncateUtf8Bytes(phone || '', 25);
     return withConnection(async (conn) => {
       const res = await conn.execute(
         `INSERT INTO customer (fullname, email, password, phone, isadmin)
          VALUES (:fullname, :email, :password, :phone, :isadmin)
          RETURNING cid INTO :outCid`,
         {
-          fullname,
-          email,
+          fullname: safeName,
+          email: safeEmail,
           password: passwordHash,
-          phone: phone || '',
+          phone: safePhone,
           isadmin: isadmin ? 1 : 0,
           outCid: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
         }
       );
       return {
         cid: Number(res.outBinds.outCid[0]),
-        fullname,
-        email,
+        fullname: safeName,
+        email: safeEmail,
         password: passwordHash,
-        phone: phone || '',
+        phone: safePhone,
         isadmin: isadmin ? 1 : 0
       };
     });
   },
 
   async updateCustomer (cid, { fullname, phone, passwordHash = null }) {
+    const safeName = truncateUtf8Bytes(fullname, 100);
+    const safePhone = truncateUtf8Bytes(phone || '', 25);
     return withConnection(async (conn) => {
       const res = passwordHash
         ? await conn.execute(
           'UPDATE customer SET fullname = :fullname, phone = :phone, password = :password WHERE cid = :cid',
-          { fullname, phone: phone || '', password: passwordHash, cid: Number(cid) }
+          { fullname: safeName, phone: safePhone, password: passwordHash, cid: Number(cid) }
         )
         : await conn.execute(
           'UPDATE customer SET fullname = :fullname, phone = :phone WHERE cid = :cid',
-          { fullname, phone: phone || '', cid: Number(cid) }
+          { fullname: safeName, phone: safePhone, cid: Number(cid) }
         );
       return (res.rowsAffected || 0) > 0;
     });
@@ -224,37 +238,42 @@ const oracleStore = {
 
   async setRoomConfig ({ prices, inventory, settings }) {
     return withConnection(async (conn) => {
-      for (const type of ['deluxe', 'double', 'single']) {
-        await conn.execute(
-          `MERGE INTO room_prices t
-           USING (SELECT :roomType AS room_type, :price AS price, :totalRooms AS total_rooms FROM dual) s
-           ON (t.room_type = s.room_type)
-           WHEN MATCHED THEN UPDATE SET t.price = s.price, t.total_rooms = s.total_rooms
-           WHEN NOT MATCHED THEN INSERT (room_type, price, total_rooms) VALUES (s.room_type, s.price, s.total_rooms)`,
-          {
-            roomType: type,
-            price: Number(prices[type]),
-            totalRooms: Number(inventory[type])
-          },
-          { autoCommit: false }
-        );
+      try {
+        for (const type of ['deluxe', 'double', 'single']) {
+          await conn.execute(
+            `MERGE INTO room_prices t
+             USING (SELECT :roomType AS room_type, :price AS price, :totalRooms AS total_rooms FROM dual) s
+             ON (t.room_type = s.room_type)
+             WHEN MATCHED THEN UPDATE SET t.price = s.price, t.total_rooms = s.total_rooms
+             WHEN NOT MATCHED THEN INSERT (room_type, price, total_rooms) VALUES (s.room_type, s.price, s.total_rooms)`,
+            {
+              roomType: type,
+              price: Number(prices[type]),
+              totalRooms: Number(inventory[type])
+            },
+            { autoCommit: false }
+          );
+        }
+        const pairs = [
+          ['deluxe_discount_pct', String(settings.deluxeDiscountPct)],
+          ['tax_pct', String(settings.taxPct)]
+        ];
+        for (const [key, value] of pairs) {
+          await conn.execute(
+            `MERGE INTO hotel_settings t
+             USING (SELECT :k AS setting_key, :v AS setting_value FROM dual) s
+             ON (t.setting_key = s.setting_key)
+             WHEN MATCHED THEN UPDATE SET t.setting_value = s.setting_value
+             WHEN NOT MATCHED THEN INSERT (setting_key, setting_value) VALUES (s.setting_key, s.setting_value)`,
+            { k: key, v: value },
+            { autoCommit: false }
+          );
+        }
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
       }
-      const pairs = [
-        ['deluxe_discount_pct', String(settings.deluxeDiscountPct)],
-        ['tax_pct', String(settings.taxPct)]
-      ];
-      for (const [key, value] of pairs) {
-        await conn.execute(
-          `MERGE INTO hotel_settings t
-           USING (SELECT :k AS setting_key, :v AS setting_value FROM dual) s
-           ON (t.setting_key = s.setting_key)
-           WHEN MATCHED THEN UPDATE SET t.setting_value = s.setting_value
-           WHEN NOT MATCHED THEN INSERT (setting_key, setting_value) VALUES (s.setting_key, s.setting_value)`,
-          { k: key, v: value },
-          { autoCommit: false }
-        );
-      }
-      await conn.commit();
     });
   },
 
@@ -321,6 +340,7 @@ const oracleStore = {
   },
 
   async createBooking ({ cid, start, end, type, requirement, adults, children, requests, hash, nights, base_amount, discount_amount, tax_amount, total_price, booked_date }) {
+    const safeRequests = truncateUtf8Bytes(requests || '', 500);
     return withConnection(async (conn) => {
       const bRes = await conn.execute(
         'INSERT INTO booking (cid, status) VALUES (:cid, :status) RETURNING id INTO :outId',
@@ -345,7 +365,7 @@ const oracleStore = {
             requirement,
             adults: Number(adults),
             children: Number(children),
-            requests: requests || '',
+            requests: safeRequests,
             hash
           },
           { autoCommit: false }
@@ -383,7 +403,7 @@ const oracleStore = {
         requirement,
         adults: Number(adults),
         children: Number(children),
-        requests: requests || '',
+        requests: safeRequests,
         timestamp: new Date().toISOString(),
         hash,
         nights: Number(nights),
@@ -414,12 +434,49 @@ const oracleStore = {
   },
 
   async updateBookingNotes (id, notes) {
+    const safeNotes = truncateUtf8Bytes(notes || '', 500);
     return withConnection(async (conn) => {
       const res = await conn.execute(
         'UPDATE booking SET notes = :notes WHERE id = :id',
-        { id: Number(id), notes }
+        { id: Number(id), notes: safeNotes }
       );
       return (res.rowsAffected || 0) > 0;
+    });
+  },
+
+  async updateBookingDates (id, { start, end, nights, base_amount, discount_amount, tax_amount, total_price }) {
+    return withConnection(async (conn) => {
+      try {
+        const rRes = await conn.execute(
+          'UPDATE reservation SET start_date = :startDate, end_date = :endDate WHERE id = :id',
+          { id: Number(id), startDate: start, endDate: end },
+          { autoCommit: false }
+        );
+        if ((rRes.rowsAffected || 0) === 0) {
+          await conn.rollback();
+          return false;
+        }
+        await conn.execute(
+          `UPDATE pricing
+           SET nights = :nights, base_amount = :baseAmount, discount_amount = :discountAmount,
+               tax_amount = :taxAmount, total_price = :totalPrice
+           WHERE booking_id = :bookingId`,
+          {
+            bookingId: Number(id),
+            nights: Number(nights),
+            baseAmount: Number(base_amount),
+            discountAmount: Number(discount_amount),
+            taxAmount: Number(tax_amount),
+            totalPrice: Number(total_price)
+          },
+          { autoCommit: false }
+        );
+        await conn.commit();
+        return true;
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
     });
   },
 
@@ -428,10 +485,237 @@ const oracleStore = {
       const res = await conn.execute('DELETE FROM booking WHERE id = :id', { id: Number(id) });
       return (res.rowsAffected || 0) > 0;
     });
+  },
+
+  async expirePastPendingBookings (todayStr) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `${BOOKING_JOIN_SELECT} WHERE UPPER(b.status) = 'PENDING' AND r.end_date < :todayStr`,
+        { todayStr }
+      );
+      if (!res.rows || res.rows.length === 0) return [];
+      const expired = [];
+      const defaultNote = 'Expired automatically (unapproved past check-out)';
+      for (const row of res.rows) {
+        const mapped = mapBookingRow(row);
+        const upd = await conn.execute(
+          `UPDATE booking
+           SET status = 'EXPIRED',
+               notes = CASE WHEN notes IS NULL OR TRIM(notes) IS NULL THEN :defaultNote ELSE notes END
+           WHERE id = :id AND UPPER(status) = 'PENDING'`,
+          { id: mapped.id, defaultNote }
+        );
+        if ((upd.rowsAffected || 0) > 0) {
+          mapped.status = 'EXPIRED';
+          if (!String(mapped.notes || '').trim()) mapped.notes = defaultNote;
+          expired.push(mapped);
+        }
+      }
+      return expired;
+    });
+  },
+
+  async getAllReviews () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT rv.review_id, rv.booking_id, rv.cid, rv.room_type, rv.rating, rv.title, rv.review_comment, rv.created_at,
+                c.fullname AS guest_name
+         FROM review rv
+         LEFT JOIN customer c ON c.cid = rv.cid
+         ORDER BY rv.created_at DESC, rv.review_id DESC`
+      );
+      return res.rows.map((row) => ({
+        id: Number(row.REVIEW_ID),
+        booking_id: Number(row.BOOKING_ID),
+        cid: Number(row.CID),
+        guest_name: row.GUEST_NAME || 'Guest',
+        room_type: row.ROOM_TYPE,
+        rating: Number(row.RATING),
+        title: row.TITLE,
+        comment: row.REVIEW_COMMENT,
+        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+      }));
+    });
+  },
+
+  async getReviewByBookingId (bookingId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT rv.review_id, rv.booking_id, rv.cid, rv.room_type, rv.rating, rv.title, rv.review_comment, rv.created_at,
+                c.fullname AS guest_name
+         FROM review rv
+         LEFT JOIN customer c ON c.cid = rv.cid
+         WHERE rv.booking_id = :bookingId`,
+        { bookingId: Number(bookingId) }
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        id: Number(row.REVIEW_ID),
+        booking_id: Number(row.BOOKING_ID),
+        cid: Number(row.CID),
+        guest_name: row.GUEST_NAME || 'Guest',
+        room_type: row.ROOM_TYPE,
+        rating: Number(row.RATING),
+        title: row.TITLE,
+        comment: row.REVIEW_COMMENT,
+        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+      };
+    });
+  },
+
+  async createOrUpdateReview ({ booking_id, cid, room_type, rating, title, comment }) {
+    const safeTitle = truncateUtf8Bytes(title, 120);
+    const safeComment = truncateUtf8Bytes(comment, 500);
+    return withConnection(async (conn) => {
+      await conn.execute(
+        `MERGE INTO review t
+         USING (SELECT :bookingId AS booking_id, :cid AS cid, :roomType AS room_type, :rating AS rating, :title AS title, :reviewComment AS review_comment FROM dual) s
+         ON (t.booking_id = s.booking_id)
+         WHEN MATCHED THEN UPDATE SET t.rating = s.rating, t.title = s.title, t.review_comment = s.review_comment, t.created_at = CURRENT_TIMESTAMP
+         WHEN NOT MATCHED THEN INSERT (booking_id, cid, room_type, rating, title, review_comment)
+           VALUES (s.booking_id, s.cid, s.room_type, s.rating, s.title, s.review_comment)`,
+        {
+          bookingId: Number(booking_id),
+          cid: Number(cid),
+          roomType: room_type,
+          rating: Number(rating),
+          title: safeTitle,
+          reviewComment: safeComment
+        }
+      );
+      const res = await conn.execute(
+        `SELECT rv.review_id, rv.booking_id, rv.cid, rv.room_type, rv.rating, rv.title, rv.review_comment, rv.created_at,
+                c.fullname AS guest_name
+         FROM review rv
+         LEFT JOIN customer c ON c.cid = rv.cid
+         WHERE rv.booking_id = :bookingId`,
+        { bookingId: Number(booking_id) }
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        id: Number(row.REVIEW_ID),
+        booking_id: Number(row.BOOKING_ID),
+        cid: Number(row.CID),
+        guest_name: row.GUEST_NAME || 'Guest',
+        room_type: row.ROOM_TYPE,
+        rating: Number(row.RATING),
+        title: row.TITLE,
+        comment: row.REVIEW_COMMENT,
+        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+      };
+    });
+  },
+
+  async deleteReview (reviewId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute('DELETE FROM review WHERE review_id = :id', { id: Number(reviewId) });
+      return (res.rowsAffected || 0) > 0;
+    });
+  },
+
+  async createEmailLog ({ booking_id = null, cid = null, recipient_email, event_type, subject, body, delivery_mode = 'in_app', status = 'LOGGED' }) {
+    const safeEmail = truncateUtf8Bytes(recipient_email, 100);
+    const safeEventType = truncateUtf8Bytes(event_type, 50);
+    const safeSubject = truncateUtf8Bytes(subject, 200);
+    const safeBody = truncateUtf8Bytes(body, 2000);
+    const safeMode = truncateUtf8Bytes(delivery_mode, 20);
+    const safeStatus = truncateUtf8Bytes(status, 20);
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `INSERT INTO email_notification (booking_id, cid, recipient_email, event_type, subject, body, delivery_mode, status)
+         VALUES (:bookingId, :cid, :recipientEmail, :eventType, :subject, :body, :deliveryMode, :status)
+         RETURNING id INTO :outId`,
+        {
+          bookingId: booking_id != null ? Number(booking_id) : null,
+          cid: cid != null ? Number(cid) : null,
+          recipientEmail: safeEmail,
+          eventType: safeEventType,
+          subject: safeSubject,
+          body: safeBody,
+          deliveryMode: safeMode,
+          status: safeStatus,
+          outId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+        }
+      );
+      return {
+        id: Number(res.outBinds.outId[0]),
+        booking_id: booking_id != null ? Number(booking_id) : null,
+        cid: cid != null ? Number(cid) : null,
+        recipient_email: safeEmail,
+        event_type: safeEventType,
+        subject: safeSubject,
+        body: safeBody,
+        delivery_mode: safeMode,
+        status: safeStatus,
+        created_at: new Date().toISOString()
+      };
+    });
+  },
+
+  async getAllEmailLogs () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT id, booking_id, cid, recipient_email, event_type, subject, body, delivery_mode, status, created_at
+         FROM email_notification
+         ORDER BY id DESC`
+      );
+      return res.rows.map((row) => ({
+        id: Number(row.ID),
+        booking_id: row.BOOKING_ID != null ? Number(row.BOOKING_ID) : null,
+        cid: row.CID != null ? Number(row.CID) : null,
+        recipient_email: row.RECIPIENT_EMAIL,
+        event_type: row.EVENT_TYPE,
+        subject: row.SUBJECT,
+        body: row.BODY,
+        delivery_mode: row.DELIVERY_MODE,
+        status: row.STATUS,
+        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+      }));
+    });
+  },
+
+  async getEmailLogsByCid (cid) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT id, booking_id, cid, recipient_email, event_type, subject, body, delivery_mode, status, created_at
+         FROM email_notification
+         WHERE cid = :cid
+         ORDER BY id DESC`,
+        { cid: Number(cid) }
+      );
+      return res.rows.map((row) => ({
+        id: Number(row.ID),
+        booking_id: row.BOOKING_ID != null ? Number(row.BOOKING_ID) : null,
+        cid: row.CID != null ? Number(row.CID) : null,
+        recipient_email: row.RECIPIENT_EMAIL,
+        event_type: row.EVENT_TYPE,
+        subject: row.SUBJECT,
+        body: row.BODY,
+        delivery_mode: row.DELIVERY_MODE,
+        status: row.STATUS,
+        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+      }));
+    });
+  },
+
+  async hasReminderForBooking (bookingId, checkInDate = null) {
+    return withConnection(async (conn) => {
+      let sql = `SELECT COUNT(*) AS CNT FROM email_notification WHERE booking_id = :bookingId AND event_type = 'CHECKIN_REMINDER'`;
+      const binds = { bookingId: Number(bookingId) };
+      if (checkInDate) {
+        sql += ' AND body LIKE :datePattern';
+        binds.datePattern = `%Check-in: ${checkInDate}%`;
+      }
+      const res = await conn.execute(sql, binds);
+      return Number(res.rows[0].CNT || 0) > 0;
+    });
   }
 };
 
 module.exports = {
   initOraclePool,
+  closeOraclePool,
   oracleStore
 };

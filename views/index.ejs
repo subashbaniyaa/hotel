@@ -43,6 +43,11 @@
                                     <li><a href="#" class="text-white my-reservations">View my bookings<i
                                                 class="far fa-address-book ml-2"></i></a></li>
                                     <li>
+                                        <a href="#" class="text-white" data-toggle="modal" data-target="#emailInboxModal">Email notifications
+                                            <span class="badge badge-light ml-1"><%= customerEmails ? customerEmails.length : 0 %></span>
+                                            <i class="far fa-envelope ml-2"></i></a>
+                                    </li>
+                                    <li>
                                         <a href="#" class="text-white" data-toggle="modal" data-target="#myProfileModal">Update
                                             profile<i class="fas fa-user ml-2"></i></a>
                                     </li>
@@ -75,7 +80,14 @@
             </div>
         </div>
         <div class="container-fluid px-3 px-md-4 my-3" id="my-reservations-div" style="display:none;">
-            <h4>Reservations</h4>
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
+                <h4 class="mb-0">Reservations</h4>
+                <% if (isSessionExists && !isAdminSession) { %>
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-toggle="modal" data-target="#emailInboxModal">
+                        <i class="far fa-envelope mr-1"></i>Email Notifications (<%= customerEmails ? customerEmails.length : 0 %>)
+                    </button>
+                <% } %>
+            </div>
             <div id="myReservationsAlert"></div>
             <div class="table-responsive">
             <table id="myReservationsTbl" class="table table-striped table-bordered" cellspacing="0" width="100%">
@@ -99,7 +111,13 @@
                 </thead>
                 <tbody>
                     <% if (cBookings && cBookings.length > 0) { %>
-                        <% cBookings.forEach(function (v, k) { %>
+                        <% cBookings.forEach(function (v, k) {
+                            const statusUpper = String(v.status || '').toUpperCase();
+                            const effStatus = effectiveStatus(v.status, v.start, v.end);
+                            const canModify = statusUpper === 'PENDING' || (statusUpper === 'CONFIRMED' && minStartDate < v.start);
+                            const canReview = effStatus === 'CHECKED OUT';
+                            const existingReview = reviewByBookingId ? reviewByBookingId.get(v.id) : null;
+                        %>
                             <tr>
                                 <th scope="row"><%= (k + 1) %></th>
                                 <td class="text-hide p-0"><%= v.id %></td>
@@ -112,7 +130,7 @@
                                 <td><%= v.requests %></td>
                                 <td><%= v.timestamp ? formatTime12h(v.timestamp) : '—' %></td>
                                 <td>Rs. <%= Number(v.total_price || 0).toFixed(2) %></td>
-                                <td><%= v.status %></td>
+                                <td><%= effStatus %></td>
                                 <td><% if (v.notes) { %><%= v.notes %><% } else { %><span class="text-muted">NA</span><% } %></td>
                                 <td style="white-space: nowrap;">
                                     <button type="button" class="btn btn-sm btn-outline-primary view-receipt-btn"
@@ -129,11 +147,34 @@
                                         data-discount="<%= Number(v.discount_amount || 0).toFixed(2) %>"
                                         data-tax="<%= Number(v.tax_amount || 0).toFixed(2) %>"
                                         data-total="<%= Number(v.total_price || 0).toFixed(2) %>"
-                                        data-status="<%= v.status %>"
+                                        data-status="<%= effStatus %>"
                                         data-booked="<%= v.booked_date || '' %>">
                                         Receipt
                                     </button>
-                                    <% if (String(v.status).toUpperCase() === 'PENDING') { %>
+                                    <% if (canModify) { %>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary modify-booking-btn"
+                                            data-booking-id="<%= v.id %>"
+                                            data-start="<%= v.start %>"
+                                            data-end="<%= v.end %>"
+                                            data-type="<%= v.type %>"
+                                            data-total="<%= Number(v.total_price || 0).toFixed(2) %>">
+                                            Modify Dates
+                                        </button>
+                                    <% } %>
+                                    <% if (canReview) { %>
+                                        <button type="button" class="btn btn-sm btn-outline-warning review-booking-btn"
+                                            data-booking-id="<%= v.id %>"
+                                            data-type="<%= v.type %>"
+                                            data-start="<%= v.start %>"
+                                            data-end="<%= v.end %>"
+                                            data-rating="<%= existingReview ? existingReview.rating : 5 %>"
+                                            data-title="<%= existingReview ? existingReview.title : '' %>"
+                                            data-comment="<%= existingReview ? existingReview.comment : '' %>"
+                                            data-reviewed="<%= existingReview ? 'true' : 'false' %>">
+                                            <%= existingReview ? ('Edit Review (' + existingReview.rating + '★)') : 'Leave Review' %>
+                                        </button>
+                                    <% } %>
+                                    <% if (statusUpper === 'PENDING') { %>
                                         <button type="button" class="btn btn-sm btn-outline-danger cancel-my-booking-btn"
                                             data-booking-id="<%= v.id %>">
                                             Cancel
@@ -155,8 +196,8 @@
             <div class="container-fluid px-3 px-md-4">
                 <div class="row" style="margin-top: -20px;">
                     <div class="col-md-12 text-center">
-                        <img src="image/booknow.png" alt="Hotel Front" class="img-fluid rounded mb-1"
-                            style="width: 250px; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
+                        <img src="image/booknow.png" alt="Hotel Heritage" class="img-fluid rounded mb-2"
+                            style="width: 260px; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
                             ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
                     </div>
                 </div>
@@ -169,8 +210,7 @@
                     <p>
                         <% if (isSessionExists) { %>
                             <% if (isAdminState[1] === 'true') { %>
-                                <a href="#" class="btn btn-success my-2" data-toggle="modal"
-                                    data-target="#adminReserveModal">Reserve Now<i
+                                <a href="admin.php" class="btn btn-success my-2">Check Dashboard<i
                                         class="fas fa-angle-double-right ml-1"></i></a>
                             <% } else { %>
                                 <a href="#" class="btn btn-success my-2" data-toggle="modal"
@@ -251,10 +291,9 @@
                                 <h5 class="my-0 font-weight-normal">Deluxe Room</h5>
                             </div>
                             <img class="card-img-top"
-                                data-src="holder.js/100px225?theme=thumb&amp;bg=55595c&amp;fg=eceeef&amp;text=Thumbnail"
-                                alt="Thumbnail [100%x225]"
+                                alt="Deluxe Room"
                                 style="height: 225px; width: 100%; display: block; object-fit: cover; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
-                                src="image/deluxe.jpg" data-holder-rendered="true"
+                                src="image/deluxe.jpg"
                                 ondragstart="return false;" oncontextmenu="return false;" ondblclick="return false;">
                             <div class="card-body d-flex flex-column">
                                 <p class="card-text flex-grow-1 mb-4" style="text-align: justify;">The ultimate sanctuary to recharge the
@@ -286,8 +325,7 @@
                                 <h5 class="my-0 font-weight-normal">Double Room</h5>
                             </div>
                             <img class="card-img-top"
-                                data-src="holder.js/100px225?theme=thumb&amp;bg=55595c&amp;fg=eceeef&amp;text=Thumbnail"
-                                alt="Thumbnail [100%x225]" src="image/double.jpg" data-holder-rendered="true"
+                                alt="Double Room" src="image/double.jpg"
                                 style="height: 225px; width: 100%; display: block; object-fit: cover; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
                                 ondragstart="return false;" oncontextmenu="return false;" ondblclick="return false;">
                             <div class="card-body d-flex flex-column">
@@ -320,8 +358,7 @@
                                 <h5 class="my-0 font-weight-normal">Single Room</h5>
                             </div>
                             <img class="card-img-top"
-                                data-src="holder.js/100px225?theme=thumb&amp;bg=55595c&amp;fg=eceeef&amp;text=Thumbnail"
-                                alt="Thumbnail [100%x225]" src="image/single.jpg" data-holder-rendered="true"
+                                alt="Single Room" src="image/single.jpg"
                                 style="height: 225px; width: 100%; display: block; object-fit: cover; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
                                 ondragstart="return false;" oncontextmenu="return false;" ondblclick="return false;">
                             <div class="card-body d-flex flex-column">
@@ -479,6 +516,63 @@
                         ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
                 </div>
             </div>
+
+            <!-- Guest Reviews & Ratings -->
+            <section class="my-3" id="guest-reviews-section">
+                <%
+                    const reviewCount = reviews ? reviews.length : 0;
+                    const avgRating = reviewCount > 0
+                        ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1)
+                        : '0.0';
+                %>
+                <div class="card box-shadow">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
+                        <h5 class="my-0 font-weight-normal">Guest Reviews</h5>
+                        <span class="text-muted font-weight-light" style="font-size: 0.95rem;">
+                            <% if (reviewCount > 0) { %>
+                                <span class="text-warning mr-1" style="font-size: 0.85rem;">
+                                    <% for (let s = 1; s <= 5; s++) { %>
+                                        <i class="<%= s <= Math.round(Number(avgRating)) ? 'fas' : 'far' %> fa-star"></i>
+                                    <% } %>
+                                </span>
+                                <%= avgRating %> / 5 &middot; <%= reviewCount %> <%= reviewCount === 1 ? 'review' : 'reviews' %>
+                            <% } else { %>
+                                Verified stays
+                            <% } %>
+                        </span>
+                    </div>
+                    <div class="card-body pt-3 pb-1">
+                        <% if (reviewCount > 0) { %>
+                            <div class="row">
+                                <% reviews.slice(0, 6).forEach(function (rv) { %>
+                                    <div class="col-md-4 mb-3">
+                                        <div class="h-100 py-1 px-md-2">
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <span class="text-warning" style="font-size: 0.82rem;">
+                                                    <% for (let s = 1; s <= 5; s++) { %>
+                                                        <i class="<%= s <= Number(rv.rating) ? 'fas' : 'far' %> fa-star"></i>
+                                                    <% } %>
+                                                </span>
+                                                <span class="text-muted font-weight-light" style="font-size: 0.85rem;">
+                                                    <%= rv.room_type %> &middot; <%= rv.created_at ? String(rv.created_at).slice(0, 10) : '' %>
+                                                </span>
+                                            </div>
+                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem;"><%= rv.title %></p>
+                                            <p class="text-muted font-weight-light mb-2" style="font-size: 0.95rem;"><%= rv.comment %></p>
+                                            <span class="text-muted font-weight-light" style="font-size: 0.85rem;">&mdash; <%= rv.guest_name %></span>
+                                        </div>
+                                    </div>
+                                <% }); %>
+                            </div>
+                        <% } else { %>
+                            <p class="text-muted font-weight-light mb-2" style="font-size: 0.95rem;">
+                                No guest reviews yet. Reviews can be shared after check-out from your Bookings panel.
+                            </p>
+                        <% } %>
+                    </div>
+                </div>
+            </section>
+
             <section class="py-3"
                 style="background-color: #f8d7da; border-radius: 10px; margin: 15px 0; display: flex; align-items: center; justify-content: center;">
                 <div class="container text-center">
@@ -851,6 +945,128 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Modify Booking Dates Modal -->
+            <div class="modal fade" id="modifyBookingModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header bg-dark text-white">
+                            <h5 class="modal-title"><i class="fas fa-calendar-alt mr-2"></i>Modify Stay Dates — #<span id="modBookingNum"></span></h5>
+                            <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="modifyBookingAlert"></div>
+                            <input type="hidden" id="modBookingId">
+                            <input type="hidden" id="modRoomType">
+                            <p class="small text-muted mb-3">
+                                Room Type: <strong id="modRoomTypeLabel"></strong> · Current Total: Rs. <strong id="modCurrentTotal"></strong>
+                            </p>
+                            <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <label for="modStartDate">New Check-in</label>
+                                    <input type="date" class="form-control" id="modStartDate" min="<%= minStartDate %>" required>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label for="modEndDate">New Check-out</label>
+                                    <input type="date" class="form-control" id="modEndDate" min="<%= minEndDate %>" required>
+                                </div>
+                            </div>
+                            <div id="modRecalcBox" class="border rounded bg-light p-3 small" style="display:none;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-success btn-sm" id="confirmModifyBookingBtn">Save New Dates</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Post-Stay Review Modal -->
+            <div class="modal fade" id="reviewModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header bg-dark text-white">
+                            <h5 class="modal-title"><i class="fas fa-star mr-2 text-warning"></i>Review Your Stay — #<span id="revBookingNum"></span></h5>
+                            <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="reviewAlert"></div>
+                            <input type="hidden" id="revBookingId">
+                            <p class="small text-muted mb-3" id="revStayInfo"></p>
+                            <div class="form-group">
+                                <label class="d-block">Rating</label>
+                                <div id="revStarPicker" class="btn-group" role="group" aria-label="Star rating">
+                                    <% for (let s = 1; s <= 5; s++) { %>
+                                        <button type="button" class="btn btn-outline-warning rev-star-btn" data-value="<%= s %>">
+                                            <%= s %> <i class="fas fa-star"></i>
+                                        </button>
+                                    <% } %>
+                                </div>
+                                <input type="hidden" id="revRating" value="5">
+                            </div>
+                            <div class="form-group">
+                                <label for="revTitle">Headline</label>
+                                <input type="text" class="form-control" id="revTitle" maxlength="120" placeholder="e.g. Comfortable room and helpful staff" required>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label for="revComment">Your Review</label>
+                                <textarea class="form-control" id="revComment" rows="4" maxlength="500" placeholder="Share your stay experience (5–500 characters)..." required></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-primary btn-sm" id="submitReviewBtn">Submit Review</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Customer Email Notifications Inbox Modal -->
+            <div class="modal fade" id="emailInboxModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header bg-dark text-white">
+                            <h5 class="modal-title"><i class="far fa-envelope mr-2"></i>Email Confirmations &amp; Reminders</h5>
+                            <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="small text-muted mb-3">
+                                Sent to <strong><%= customer.email %></strong>
+                                (<%= smtpConfigured ? 'SMTP email delivery enabled' : 'In-app notification inbox active; configure SMTP in .env for external email delivery' %>).
+                            </p>
+                            <% if (customerEmails && customerEmails.length > 0) { %>
+                                <% customerEmails.forEach(function (mail) { %>
+                                    <div class="card mb-3">
+                                        <div class="card-header d-flex justify-content-between align-items-center py-2">
+                                            <span class="font-weight-normal"><%= mail.subject %></span>
+                                            <span class="badge <%= mail.status === 'SENT' ? 'badge-success' : (mail.status === 'FAILED' ? 'badge-danger' : 'badge-info') %>">
+                                                <%= mail.status %>
+                                            </span>
+                                        </div>
+                                        <div class="card-body py-2">
+                                            <pre class="mb-2 text-dark" style="white-space: pre-wrap; font-family: inherit; font-size: 0.9rem;"><%= mail.body %></pre>
+                                            <div class="small text-muted">
+                                                Event: <%= mail.event_type %> · <%= mail.created_at ? String(mail.created_at).replace('T', ' ').slice(0, 19) : '' %>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <% }); %>
+                            <% } else { %>
+                                <p class="text-muted mb-0">No booking confirmation or reminder emails yet.</p>
+                            <% } %>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         <% } %>
 
     </main>
@@ -871,7 +1087,8 @@
             let reservationDiv = $("#my-reservations-div");
             if (window.location.hash === '#my-reservations-div') reservationDiv.show();
             else reservationDiv.hide();
-            $(".my-reservations").click(function () {
+            $(".my-reservations").click(function (e) {
+                e.preventDefault();
                 reservationDiv.slideToggle("slow");
             });
             $('#myReservationsTbl').DataTable();
@@ -989,19 +1206,19 @@
             // Booking Receipt modal
             $(document).on('click', '.view-receipt-btn', function () {
                 const btn = $(this);
-                $('#rcptId').text(btn.data('id'));
-                $('#rcptStatus').text(btn.data('status'));
-                $('#rcptGuest').text(btn.data('guest'));
-                $('#rcptEmail').text(btn.data('email'));
-                $('#rcptDates').text(btn.data('start') + ' to ' + btn.data('end'));
-                $('#rcptNights').text(btn.data('nights'));
-                $('#rcptRoom').text(btn.data('type'));
-                $('#rcptGuests').text(btn.data('adults') + ' adult(s), ' + btn.data('children') + ' child(ren)');
-                $('#rcptBase').text(btn.data('base'));
-                $('#rcptDiscount').text(btn.data('discount'));
-                $('#rcptTax').text(btn.data('tax'));
-                $('#rcptTotal').text(btn.data('total'));
-                $('#rcptBooked').text(btn.data('booked') || '—');
+                $('#rcptId').text(btn.attr('data-id') || '');
+                $('#rcptStatus').text(btn.attr('data-status') || '');
+                $('#rcptGuest').text(btn.attr('data-guest') || '');
+                $('#rcptEmail').text(btn.attr('data-email') || '');
+                $('#rcptDates').text((btn.attr('data-start') || '') + ' to ' + (btn.attr('data-end') || ''));
+                $('#rcptNights').text(btn.attr('data-nights') || '1');
+                $('#rcptRoom').text(btn.attr('data-type') || '');
+                $('#rcptGuests').text((btn.attr('data-adults') || '1') + ' adult(s), ' + (btn.attr('data-children') || '0') + ' child(ren)');
+                $('#rcptBase').text(btn.attr('data-base') || '0.00');
+                $('#rcptDiscount').text(btn.attr('data-discount') || '0.00');
+                $('#rcptTax').text(btn.attr('data-tax') || '0.00');
+                $('#rcptTotal').text(btn.attr('data-total') || '0.00');
+                $('#rcptBooked').text(btn.attr('data-booked') || '—');
                 $('#receiptModal').modal('show');
             });
 
@@ -1013,14 +1230,17 @@
 
             // Customer self-service cancel pending booking
             $(document).on('click', '.cancel-my-booking-btn', function () {
-                const id = $(this).data('booking-id');
+                const id = $(this).attr('data-booking-id') || '';
+                $('#confirmCancelMyBookingBtn').prop('disabled', false);
                 $('#cancelMyBookingId').val(id);
                 $('#cancelMyBookingNum').text(id);
                 $('#cancelMyBookingModal').modal('show');
             });
 
             $('#confirmCancelMyBookingBtn').on('click', function () {
+                const btn = $(this);
                 const bookingId = $('#cancelMyBookingId').val();
+                btn.prop('disabled', true);
                 $.ajax({
                     url: 'app/cancel_booking.php',
                     type: 'post',
@@ -1034,13 +1254,210 @@
                             setTimeout(function () {
                                 window.location.assign('index.php?cancelled=' + Date.now() + '#my-reservations-div');
                             }, 1500);
+                        } else {
+                            btn.prop('disabled', false);
                         }
                     } catch (_) {
+                        btn.prop('disabled', false);
                         $('#myReservationsAlert').html(response);
                     }
                 }).fail(function () {
+                    btn.prop('disabled', false);
                     $('#cancelMyBookingModal').modal('hide');
                     $('#myReservationsAlert').html('<div class="alert alert-danger">Network error while cancelling. Please try again.</div>');
+                });
+            });
+
+            // Customer Modify Booking Dates with live availability recalculation
+            let originalModifyDates = { start: '', end: '' };
+
+            function refreshModifyAvailability () {
+                const bookingId = $('#modBookingId').val();
+                const roomType = String($('#modRoomType').val() || '').toLowerCase();
+                const start = $('#modStartDate').val();
+                const end = $('#modEndDate').val();
+                const box = $('#modRecalcBox');
+                const saveBtn = $('#confirmModifyBookingBtn');
+                if (!start || !end) {
+                    box.hide();
+                    saveBtn.prop('disabled', true);
+                    return;
+                }
+                const datesUnchanged = (start === originalModifyDates.start && end === originalModifyDates.end);
+                $.getJSON('/app/availability.php', { start: start, end: end, excludeBookingId: bookingId })
+                    .done(function (data) {
+                        const roomInfo = data.rooms && data.rooms[roomType];
+                        if (!roomInfo) return;
+                        const est = roomInfo.estimate;
+                        if (datesUnchanged) {
+                            saveBtn.prop('disabled', true);
+                            box.html(
+                                '<div class="text-muted mb-1">Current stay dates (' + data.nights + ' night(s)). Select new dates to recalculate.</div>' +
+                                '<div>Estimated Total at current rates: Rs. ' + Number(est.totalPrice).toFixed(2) + '</div>'
+                            ).show();
+                        } else if (roomInfo.available > 0) {
+                            saveBtn.prop('disabled', false);
+                            box.html(
+                                '<div class="text-success mb-1"><strong>Available:</strong> ' + roomInfo.available + ' of ' + roomInfo.total + ' ' + $('#modRoomType').val() + ' room(s) open</div>' +
+                                '<div>Duration: ' + data.nights + ' night(s) · Subtotal: Rs. ' + Number(est.baseAmount).toFixed(2) +
+                                (est.discountAmount > 0 ? ' · Discount: -Rs. ' + Number(est.discountAmount).toFixed(2) : '') +
+                                ' · Tax: Rs. ' + Number(est.taxAmount).toFixed(2) + '</div>' +
+                                '<div class="mt-1"><strong>New Total: Rs. ' + Number(est.totalPrice).toFixed(2) + '</strong></div>'
+                            ).show();
+                        } else {
+                            saveBtn.prop('disabled', true);
+                            box.html('<div class="text-danger"><strong>Unavailable:</strong> 0 of ' + roomInfo.total + ' ' + $('#modRoomType').val() + ' room(s) available for those dates.</div>').show();
+                        }
+                    })
+                    .fail(function (xhr) {
+                        saveBtn.prop('disabled', true);
+                        let msg = 'Select valid future check-in and check-out dates.';
+                        try {
+                            const parsed = JSON.parse(xhr.responseText);
+                            if (parsed && parsed.error) msg = parsed.error;
+                        } catch (_) {}
+                        box.html('<div class="text-danger">' + $('<div>').text(msg).html() + '</div>').show();
+                    });
+            }
+
+            $(document).on('click', '.modify-booking-btn', function () {
+                const btn = $(this);
+                const origStart = btn.attr('data-start') || '';
+                const origEnd = btn.attr('data-end') || '';
+                originalModifyDates = { start: origStart, end: origEnd };
+                $('#modifyBookingAlert').empty();
+                $('#confirmModifyBookingBtn').prop('disabled', true);
+                $('#modBookingId').val(btn.attr('data-booking-id') || '');
+                $('#modBookingNum').text(btn.attr('data-booking-id') || '');
+                $('#modRoomType').val(btn.attr('data-type') || '');
+                $('#modRoomTypeLabel').text(btn.attr('data-type') || '');
+                $('#modCurrentTotal').text(btn.attr('data-total') || '0.00');
+                $('#modStartDate').val(origStart);
+                $('#modEndDate').val(origEnd);
+                const d = new Date(String(origStart) + 'T00:00:00Z');
+                if (!Number.isNaN(d.getTime())) {
+                    d.setUTCDate(d.getUTCDate() + 1);
+                    $('#modEndDate').attr('min', d.toISOString().slice(0, 10));
+                }
+                $('#modifyBookingModal').modal('show');
+                refreshModifyAvailability();
+            });
+
+            $('#modStartDate').on('change', function () {
+                const startVal = $(this).val();
+                if (!startVal) return;
+                const d = new Date(startVal + 'T00:00:00Z');
+                d.setUTCDate(d.getUTCDate() + 1);
+                const minEnd = d.toISOString().slice(0, 10);
+                const endEl = $('#modEndDate');
+                endEl.attr('min', minEnd);
+                if (!endEl.val() || endEl.val() <= startVal) {
+                    endEl.val(minEnd);
+                }
+                refreshModifyAvailability();
+            });
+
+            $('#modEndDate').on('change', refreshModifyAvailability);
+
+            $('#confirmModifyBookingBtn').on('click', function () {
+                const btn = $(this);
+                btn.prop('disabled', true);
+                $.ajax({
+                    url: 'app/modify_booking.php',
+                    type: 'post',
+                    data: {
+                        bookingId: $('#modBookingId').val(),
+                        start: $('#modStartDate').val(),
+                        end: $('#modEndDate').val()
+                    }
+                }).done(function (response) {
+                    try {
+                        const out = (typeof response === 'string') ? JSON.parse(response) : response;
+                        $('#modifyBookingAlert').html(out.response);
+                        if (out.success === 'true') {
+                            setTimeout(function () {
+                                window.location.assign('index.php?modified=' + Date.now() + '#my-reservations-div');
+                            }, 1500);
+                        } else {
+                            btn.prop('disabled', false);
+                        }
+                    } catch (_) {
+                        $('#modifyBookingAlert').html(response);
+                        btn.prop('disabled', false);
+                    }
+                }).fail(function () {
+                    btn.prop('disabled', false);
+                    $('#modifyBookingAlert').html('<div class="alert alert-danger">Network error while updating dates.</div>');
+                });
+            });
+
+            // Customer Post-Stay Review & Rating modal
+            function setReviewStars (val) {
+                const n = parseInt(val, 10) || 5;
+                $('#revRating').val(n);
+                $('.rev-star-btn').each(function () {
+                    const s = Number($(this).attr('data-value'));
+                    $(this).toggleClass('btn-warning text-white', s <= n).toggleClass('btn-outline-warning', s > n);
+                });
+            }
+
+            $(document).on('click', '.rev-star-btn', function () {
+                setReviewStars($(this).attr('data-value'));
+            });
+
+            $(document).on('click', '.review-booking-btn', function () {
+                const btn = $(this);
+                $('#reviewAlert').empty();
+                $('#submitReviewBtn').prop('disabled', false);
+                $('#revBookingId').val(btn.attr('data-booking-id') || '');
+                $('#revBookingNum').text(btn.attr('data-booking-id') || '');
+                $('#revStayInfo').text((btn.attr('data-type') || '') + ' Room · Stay: ' + (btn.attr('data-start') || '') + ' to ' + (btn.attr('data-end') || ''));
+                setReviewStars(btn.attr('data-rating') || 5);
+                $('#revTitle').val(btn.attr('data-title') || '');
+                $('#revComment').val(btn.attr('data-comment') || '');
+                $('#reviewModal').modal('show');
+            });
+
+            $('#submitReviewBtn').on('click', function () {
+                const btn = $(this);
+                const titleVal = String($('#revTitle').val() || '').trim();
+                const commentVal = String($('#revComment').val() || '').trim();
+                if (!titleVal || titleVal.length > 120 || commentVal.length < 5 || commentVal.length > 500) {
+                    $('#reviewAlert').html(
+                        '<div class="alert alert-warning alert-dismissible fade show" role="alert">' +
+                        'Enter a review title (1–120 characters) and comment (5–500 characters).' +
+                        '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
+                    );
+                    return;
+                }
+                btn.prop('disabled', true);
+                $.ajax({
+                    url: 'app/submit_review.php',
+                    type: 'post',
+                    data: {
+                        bookingId: $('#revBookingId').val(),
+                        rating: $('#revRating').val(),
+                        title: titleVal,
+                        comment: commentVal
+                    }
+                }).done(function (response) {
+                    try {
+                        const out = (typeof response === 'string') ? JSON.parse(response) : response;
+                        $('#reviewAlert').html(out.response);
+                        if (out.success === 'true') {
+                            setTimeout(function () {
+                                window.location.assign('index.php?reviewed=' + Date.now() + '#guest-reviews-section');
+                            }, 1500);
+                        } else {
+                            btn.prop('disabled', false);
+                        }
+                    } catch (_) {
+                        $('#reviewAlert').html(response);
+                        btn.prop('disabled', false);
+                    }
+                }).fail(function () {
+                    btn.prop('disabled', false);
+                    $('#reviewAlert').html('<div class="alert alert-danger">Network error while submitting review.</div>');
                 });
             });
 

@@ -3,6 +3,7 @@
 const path = require('path');
 const express = require('express');
 const store = require('./src/store');
+const mailer = require('./src/mailer');
 const {
   escapeHtml,
   displayAlertV1,
@@ -156,6 +157,35 @@ async function getSessionCustomer (session) {
   return store.findCustomerByEmail(session.accountEmail);
 }
 
+async function processExpiredPendingBookings () {
+  const expiredBookings = await store.expirePastPendingBookings(dateToday(0));
+  for (const b of expiredBookings) {
+    const customer = await store.findCustomerByCid(b.cid);
+    if (customer && customer.email) {
+      await mailer.dispatchBookingEmail(store, 'BOOKING_EXPIRED', { customer, booking: b });
+    }
+  }
+  return expiredBookings.length;
+}
+
+async function dispatchUpcomingReminders () {
+  const todayStr = dateToday(0);
+  const tomorrowStr = dateToday(1);
+  const allBookings = await store.getAllBookings();
+  let sentCount = 0;
+  for (const b of allBookings) {
+    if (String(b.status || '').toUpperCase() !== 'CONFIRMED') continue;
+    if (b.start !== todayStr && b.start !== tomorrowStr) continue;
+    const alreadySent = await store.hasReminderForBooking(b.id, b.start);
+    if (alreadySent) continue;
+    const customer = await store.findCustomerByCid(b.cid);
+    if (!customer || !customer.email) continue;
+    await mailer.dispatchBookingEmail(store, 'CHECKIN_REMINDER', { customer, booking: b });
+    sentCount++;
+  }
+  return sentCount;
+}
+
 function requirePostCsrf (req, res, next) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -197,6 +227,9 @@ function requireAdmin (req, res, next) {
 
 app.get(['/', '/index.php'], async (req, res, next) => {
   try {
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
+    await dispatchUpcomingReminders().catch((e) => console.warn('Reminder check error:', e.message));
+
     const session = req.session;
     const adminFlag = await isAdminSession(session);
     let isSessionExists = false;
@@ -205,27 +238,37 @@ app.get(['/', '/index.php'], async (req, res, next) => {
     let cBookings = [];
     let isAdminState = [];
 
-    if (session.username && session.authenticated) {
-      username = session.username;
+    if (session.authenticated) {
       customer = await getSessionCustomer(session);
-      if (customer) {
+      if (!customer) {
+        req.destroySession();
+      } else {
+        username = customer.fullname || session.username;
         cBookings = await store.getBookingsByCid(customer.cid);
+        isSessionExists = true;
+        isAdminState = session.authenticated;
       }
-      isSessionExists = true;
-      isAdminState = session.authenticated;
     }
 
     if (session.isAdmin && session.username) {
-      isSessionExists = true;
-      username = session.username;
-      isAdminState = session.isAdmin;
+      if (!adminFlag) {
+        req.destroySession();
+      } else {
+        isSessionExists = true;
+        username = session.username;
+        isAdminState = session.isAdmin;
+      }
     }
 
-    const [roomPrices, roomInventory, settings] = await Promise.all([
+    const [roomPrices, roomInventory, settings, allReviews, customerEmails] = await Promise.all([
       store.getRoomPrices(),
       store.getRoomInventory(),
-      store.getSettings()
+      store.getSettings(),
+      store.getAllReviews(),
+      customer ? store.getEmailLogsByCid(customer.cid) : Promise.resolve([])
     ]);
+
+    const reviewByBookingId = new Map(allReviews.map((rv) => [rv.booking_id, rv]));
 
     res.render('index', {
       csrfToken: session.csrf_token,
@@ -239,8 +282,13 @@ app.get(['/', '/index.php'], async (req, res, next) => {
       roomPrices,
       roomInventory,
       settings,
+      reviews: allReviews,
+      reviewByBookingId,
+      customerEmails,
+      smtpConfigured: mailer.isSmtpConfigured(),
       minStartDate: dateToday(0),
       minEndDate: dateToday(1),
+      effectiveStatus,
       formatTime12h
     });
   } catch (err) {
@@ -254,12 +302,17 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       return res.redirect('/index.php');
     }
 
-    const [allBookings, allCustomer, roomPrices, roomInventory, settings] = await Promise.all([
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
+    await dispatchUpcomingReminders().catch((e) => console.warn('Reminder check error:', e.message));
+
+    const [allBookings, allCustomer, roomPrices, roomInventory, settings, allReviews, allEmailLogs] = await Promise.all([
       store.getAllBookings(),
       store.getAllCustomers(),
       store.getRoomPrices(),
       store.getRoomInventory(),
-      store.getSettings()
+      store.getSettings(),
+      store.getAllReviews(),
+      store.getAllEmailLogs()
     ]);
 
     const customerMap = new Map(allCustomer.map((c) => [c.cid, c]));
@@ -302,6 +355,9 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       roomPrices,
       roomInventory,
       settings,
+      allReviews,
+      allEmailLogs,
+      smtpConfigured: mailer.isSmtpConfigured(),
       effectiveStatus,
       diffDays,
       formatTime12h
@@ -414,7 +470,20 @@ app.get(['/app/availability.php', '/api/availability'], async (req, res, next) =
       return res.status(400).json({ error: 'Stay period cannot exceed 365 nights.' });
     }
 
-    const { rooms, settings } = await store.getAvailability(startRaw, endRaw);
+    let excludeBookingId = null;
+    if (req.query.excludeBookingId) {
+      const candidateId = parseInt(String(req.query.excludeBookingId), 10);
+      const sessionCust = await getSessionCustomer(req.session);
+      if (candidateId > 0 && sessionCust) {
+        const existing = await store.getBookingById(candidateId);
+        if (existing && existing.cid === sessionCust.cid) {
+          excludeBookingId = candidateId;
+        }
+      }
+    }
+
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
+    const { rooms, settings } = await store.getAvailability(startRaw, endRaw, excludeBookingId);
     const enriched = {};
     for (const [key, label] of [['deluxe', 'Deluxe'], ['double', 'Double'], ['single', 'Single']]) {
       const item = rooms[key];
@@ -665,10 +734,12 @@ app.post('/app/process_reservation.php', requirePostCsrf, async (req, res, next)
       booked_date: todayStr
     });
 
+    await mailer.dispatchBookingEmail(store, 'BOOKING_CREATED', { customer, booking: saved });
+
     req.session.booking_token = randomToken();
     return sendBooking(
       true,
-      `Reservation #${saved.id} saved for ${nights} night(s). Total: Rs. ${amounts.totalPrice.toFixed(2)}. Awaiting hotel confirmation. Reload the page to view it in My Reservations.`,
+      `Reservation #${saved.id} saved for ${nights} night(s). Total: Rs. ${amounts.totalPrice.toFixed(2)}. A confirmation email has been queued for ${customer.email}. Reload the page to view it in My Reservations.`,
       { bookingToken: req.session.booking_token }
     );
   } catch (err) {
@@ -694,6 +765,8 @@ app.post('/app/cancel_booking.php', requirePostCsrf, async (req, res, next) => {
       });
     }
 
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
+
     const booking = await store.getBookingById(bookingId);
     if (!booking || booking.cid !== customer.cid) {
       return res.json({
@@ -710,9 +783,189 @@ app.post('/app/cancel_booking.php', requirePostCsrf, async (req, res, next) => {
     }
 
     await store.updateBookingStatus(bookingId, 'CANCELLED');
+    await mailer.dispatchBookingEmail(store, 'BOOKING_CANCELLED', {
+      customer,
+      booking: { ...booking, status: 'CANCELLED' }
+    });
     return res.json({
       success: 'true',
-      response: displayAlertV1(`Reservation #${bookingId} has been cancelled. This page will reload.`, 'info')
+      response: displayAlertV1(`Reservation #${bookingId} has been cancelled and a confirmation email was sent to ${escapeHtml(customer.email)}. This page will reload.`, 'info')
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/modify_booking.php', requirePostCsrf, async (req, res, next) => {
+  try {
+    const customer = await getSessionCustomer(req.session);
+    if ((await isAdminSession(req.session)) || !req.session.authenticated || !customer) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Sign in with a customer account to modify reservations.', 'danger')
+      });
+    }
+
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
+
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const booking = bookingId > 0 ? await store.getBookingById(bookingId) : null;
+    if (!booking || booking.cid !== customer.cid) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Reservation not found.', 'danger')
+      });
+    }
+
+    const statusUpper = String(booking.status || '').toUpperCase();
+    const todayStr = dateToday(0);
+    const canModify = statusUpper === 'PENDING' || (statusUpper === 'CONFIRMED' && todayStr < booking.start);
+    if (!canModify) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Only pending reservations or upcoming confirmed stays before check-in day can be modified.', 'warning')
+      });
+    }
+
+    const startRaw = typeof req.body.start === 'string' ? req.body.start.trim() : '';
+    const endRaw = typeof req.body.end === 'string' ? req.body.end.trim() : '';
+    const startDt = parseIsoDate(startRaw);
+    const endDt = parseIsoDate(endRaw);
+    if (!startDt || !endDt || startRaw < todayStr || endRaw <= startRaw) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Check-in cannot be in the past and check-out must be after check-in.', 'warning')
+      });
+    }
+    if (startRaw === booking.start && endRaw === booking.end) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Stay dates are unchanged. Please choose a different check-in or check-out date.', 'info')
+      });
+    }
+
+    const nights = diffDays(startRaw, endRaw);
+    if (nights > 365) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('A reservation cannot exceed 365 nights.', 'warning')
+      });
+    }
+
+    const [prices, inventory, settings, overlapping] = await Promise.all([
+      store.getRoomPrices(),
+      store.getRoomInventory(),
+      store.getSettings(),
+      store.countOverlappingBookings(booking.type, startRaw, endRaw, booking.id)
+    ]);
+
+    const key = String(booking.type || '').toLowerCase();
+    const rate = prices[key];
+    const capacity = Number(inventory[key] || 0);
+    if (!rate || rate <= 0) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Room pricing is unavailable right now.', 'danger')
+      });
+    }
+    if (overlapping >= capacity) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1(`No ${escapeHtml(booking.type)} rooms are available for ${escapeHtml(startRaw)} to ${escapeHtml(endRaw)}.`, 'danger')
+      });
+    }
+
+    const amounts = calculateBookingAmounts({ type: booking.type, rate, nights, settings });
+    await store.updateBookingDates(bookingId, {
+      start: startRaw,
+      end: endRaw,
+      nights,
+      base_amount: amounts.baseAmount,
+      discount_amount: amounts.discountAmount,
+      tax_amount: amounts.taxAmount,
+      total_price: amounts.totalPrice
+    });
+
+    const updatedBooking = {
+      ...booking,
+      start: startRaw,
+      end: endRaw,
+      nights,
+      base_amount: amounts.baseAmount,
+      discount_amount: amounts.discountAmount,
+      tax_amount: amounts.taxAmount,
+      total_price: amounts.totalPrice
+    };
+    await mailer.dispatchBookingEmail(store, 'BOOKING_MODIFIED', { customer, booking: updatedBooking });
+
+    return res.json({
+      success: 'true',
+      response: displayAlertV1(
+        `Reservation #${bookingId} updated to ${escapeHtml(startRaw)} – ${escapeHtml(endRaw)} (${nights} night(s), new total Rs. ${amounts.totalPrice.toFixed(2)}). This page will reload.`,
+        'success'
+      )
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/submit_review.php', requirePostCsrf, async (req, res, next) => {
+  try {
+    const customer = await getSessionCustomer(req.session);
+    if ((await isAdminSession(req.session)) || !req.session.authenticated || !customer) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Sign in with a customer account to submit a review.', 'danger')
+      });
+    }
+
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const booking = bookingId > 0 ? await store.getBookingById(bookingId) : null;
+    if (!booking || booking.cid !== customer.cid) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Reservation not found.', 'danger')
+      });
+    }
+
+    if (effectiveStatus(booking.status, booking.start, booking.end) !== 'CHECKED OUT') {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Post-stay reviews can only be submitted after check-out.', 'warning')
+      });
+    }
+
+    const rating = parseInt(req.body.rating, 10);
+    const title = String(req.body.title || '').trim();
+    const comment = String(req.body.comment || '').trim();
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Please select a rating between 1 and 5 stars.', 'warning')
+      });
+    }
+    if (!title || [...title].length > 120 || !comment || [...comment].length < 5 || [...comment].length > 500) {
+      return res.json({
+        success: 'false',
+        response: displayAlertV1('Enter a review title (1–120 characters) and comment (5–500 characters).', 'warning')
+      });
+    }
+
+    await store.createOrUpdateReview({
+      booking_id: bookingId,
+      cid: customer.cid,
+      guest_name: customer.fullname,
+      room_type: booking.type,
+      rating,
+      title,
+      comment
+    });
+
+    return res.json({
+      success: 'true',
+      response: displayAlertV1(`Thank you for reviewing Reservation #${bookingId}! This page will reload.`, 'success')
     });
   } catch (err) {
     next(err);
@@ -798,6 +1051,7 @@ app.post('/app/process_update_profile.php', requirePostCsrf, async (req, res, ne
 
 app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, next) => {
   try {
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
     const items = Array.isArray(req.body.item) ? req.body.item : [];
 
     if (req.body.confirm !== undefined) {
@@ -805,7 +1059,9 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
         return res.send(displayAlertV1('No reservations selected.', 'warning'));
       }
       const inventory = await store.getRoomInventory();
+      const todayStr = dateToday(0);
       let alreadyConfirmed = 0;
+      let expiredSkipped = 0;
       let successCount = 0;
       let fullCount = 0;
       let errorCount = 0;
@@ -821,6 +1077,10 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
           alreadyConfirmed++;
           continue;
         }
+        if (current === 'EXPIRED' || (booking.end && todayStr > booking.end)) {
+          expiredSkipped++;
+          continue;
+        }
         if (current === 'CANCELLED') {
           const overlap = await store.countOverlappingBookings(booking.type, booking.start, booking.end, booking.id);
           const cap = Number(inventory[String(booking.type || '').toLowerCase()] || 0);
@@ -829,19 +1089,31 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
             continue;
           }
         }
-        if (await store.updateBookingStatus(id, 'CONFIRMED')) successCount++;
-        else errorCount++;
+        if (await store.updateBookingStatus(id, 'CONFIRMED')) {
+          successCount++;
+          const owner = await store.findCustomerByCid(booking.cid);
+          if (owner) {
+            await mailer.dispatchBookingEmail(store, 'BOOKING_CONFIRMED', {
+              customer: owner,
+              booking: { ...booking, status: 'CONFIRMED' }
+            });
+          }
+        } else errorCount++;
       }
 
-      if (alreadyConfirmed > 0 && successCount === 0 && fullCount === 0 && errorCount === 0) {
+      if (alreadyConfirmed > 0 && successCount === 0 && fullCount === 0 && expiredSkipped === 0 && errorCount === 0) {
         return res.send(displayAlertV1('Already confirmed. No changes were made.', 'warning'));
+      }
+      if (expiredSkipped > 0 && successCount === 0 && fullCount === 0) {
+        return res.send(displayAlertV1('Cannot confirm expired reservations whose check-out date has already passed.', 'warning'));
       }
       if (fullCount > 0 && successCount === 0) {
         return res.send(displayAlertV1('Cannot re-confirm: room inventory is already full for those dates.', 'danger'));
       }
       if (successCount > 0) {
-        let msg = 'These reservations have been successfully <b>confirmed</b>. This page will reload to reflect changes.';
+        let msg = 'These reservations have been successfully <b>confirmed</b> and confirmation emails were sent. This page will reload to reflect changes.';
         if (alreadyConfirmed > 0) msg += ` (${alreadyConfirmed} reservation(s) were already confirmed and skipped.)`;
+        if (expiredSkipped > 0) msg += ` (${expiredSkipped} expired reservation(s) skipped.)`;
         if (fullCount > 0) msg += ` (${fullCount} skipped due to full room capacity.)`;
         if (errorCount > 0) msg += ` ${errorCount} selection(s) could not be found or updated.`;
         return res.send(displayAlertV1(msg, 'info'));
@@ -854,21 +1126,35 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
         return res.send(displayAlertV1('No reservations selected.', 'warning'));
       }
       let alreadyCancelled = 0;
+      let expiredSkipped = 0;
       let successCount = 0;
       let errorCount = 0;
       for (const id of items) {
-        const current = await store.getBookingStatus(id);
-        if (current === null) errorCount++;
-        else if (current === 'CANCELLED') alreadyCancelled++;
-        else if (await store.updateBookingStatus(id, 'CANCELLED')) successCount++;
-        else errorCount++;
+        const booking = await store.getBookingById(id);
+        if (!booking) errorCount++;
+        else if (String(booking.status || '').toUpperCase() === 'CANCELLED') alreadyCancelled++;
+        else if (String(booking.status || '').toUpperCase() === 'EXPIRED') expiredSkipped++;
+        else if (await store.updateBookingStatus(id, 'CANCELLED')) {
+          successCount++;
+          const owner = await store.findCustomerByCid(booking.cid);
+          if (owner) {
+            await mailer.dispatchBookingEmail(store, 'BOOKING_CANCELLED', {
+              customer: owner,
+              booking: { ...booking, status: 'CANCELLED' }
+            });
+          }
+        } else errorCount++;
       }
-      if (alreadyCancelled > 0 && successCount === 0 && errorCount === 0) {
+      if (alreadyCancelled > 0 && successCount === 0 && expiredSkipped === 0 && errorCount === 0) {
         return res.send(displayAlertV1('Already cancelled. No changes were made.', 'warning'));
       }
+      if (expiredSkipped > 0 && successCount === 0 && alreadyCancelled === 0) {
+        return res.send(displayAlertV1('Selected reservation(s) have already expired past check-out.', 'warning'));
+      }
       if (successCount > 0) {
-        let msg = 'These reservations have been successfully <b>cancelled</b>. This page will reload to reflect changes.';
+        let msg = 'These reservations have been successfully <b>cancelled</b> and cancellation emails were sent. This page will reload to reflect changes.';
         if (alreadyCancelled > 0) msg += ` (${alreadyCancelled} reservation(s) were already cancelled and skipped.)`;
+        if (expiredSkipped > 0) msg += ` (${expiredSkipped} expired reservation(s) skipped.)`;
         if (errorCount > 0) msg += ` ${errorCount} selection(s) could not be found or updated.`;
         return res.send(displayAlertV1(msg, 'info'));
       }
@@ -947,13 +1233,30 @@ app.post('/app/admin/manage_customer.php', requireAdmin, async (req, res, next) 
         return res.send(displayAlertV1('Invalid data provided.', 'danger'));
       }
       const existing = await store.findCustomerByCid(cid);
-      if (!existing || existing.isadmin === 1) {
-        return res.send(displayAlertV1('Customer not found or account is an administrator.', 'danger'));
+      const currentAdmin = await getSessionCustomer(req.session);
+      if (!existing || (existing.isadmin === 1 && (!currentAdmin || existing.cid !== currentAdmin.cid))) {
+        return res.send(displayAlertV1('Customer not found or cannot edit another administrator.', 'danger'));
       }
-      if (await store.updateCustomer(cid, { fullname, phone })) {
-        return res.send(displayAlertV1('Customer details <b>updated</b> successfully. This page will reload to reflect changes.', 'success'));
+      let passwordHash = null;
+      const newPwd = String(req.body.newPassword || '');
+      if (existing.isadmin === 1 && newPwd !== '') {
+        const pwdErr = passwordError(newPwd);
+        if (pwdErr) {
+          return res.send(displayAlertV1(pwdErr, 'danger'));
+        }
+        if (newPwd !== String(req.body.newPasswordConfirm || '')) {
+          return res.send(displayAlertV1('New passwords do not match.', 'danger'));
+        }
+        passwordHash = store.hashPassword(newPwd);
       }
-      return res.send(displayAlertV1('Failed to update customer. Please try again.', 'danger'));
+      if (await store.updateCustomer(cid, { fullname, phone, passwordHash })) {
+        if (passwordHash && currentAdmin && existing.cid === currentAdmin.cid) {
+          req.regenerateSession();
+        }
+        const label = existing.isadmin === 1 ? 'Administrator details' : 'Customer details';
+        return res.send(displayAlertV1(`${label} <b>updated</b> successfully. This page will reload to reflect changes.`, 'success'));
+      }
+      return res.send(displayAlertV1('Failed to update details. Please try again.', 'danger'));
     }
 
     return res.send(displayAlertV1('Unknown action.', 'danger'));
@@ -1017,6 +1320,33 @@ app.post('/app/admin/manage_room_prices.php', requireAdmin, async (req, res, nex
   }
 });
 
+app.post('/app/admin/send_reminders.php', requireAdmin, async (req, res, next) => {
+  try {
+    const sentCount = await dispatchUpcomingReminders();
+    if (sentCount > 0) {
+      return res.send(displayAlertV1(`Dispatched ${sentCount} check-in reminder email(s) for upcoming stays. This page will reload.`, 'success'));
+    }
+    return res.send(displayAlertV1('All upcoming check-in reminders (today & tomorrow) have already been sent.', 'info'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/delete_review.php', requireAdmin, async (req, res, next) => {
+  try {
+    const reviewId = parseInt(req.body.reviewId, 10) || 0;
+    if (reviewId <= 0) {
+      return res.send(displayAlertV1('Invalid review ID.', 'danger'));
+    }
+    if (await store.deleteReview(reviewId)) {
+      return res.send(displayAlertV1('Review deleted successfully. This page will reload.', 'success'));
+    }
+    return res.send(displayAlertV1('Review not found.', 'danger'));
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/app/admin/export_csv.php', async (req, res, next) => {
   try {
     if (!(await isAdminSession(req.session))) {
@@ -1042,6 +1372,8 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
       res.setHeader('Content-Disposition', 'attachment; filename="hotel-heritage-customers.csv"');
       return res.send(lines.join('\r\n'));
     }
+
+    await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
 
     const [bookings, customers] = await Promise.all([
       store.getAllBookings(),
@@ -1085,9 +1417,18 @@ app.use((req, res) => {
 });
 
 store.initStore().then(() => {
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`Hotel Heritage server running on http://${HOST}:${PORT} [${store.getStorageMode()}]`);
   });
+
+  const shutdown = async () => {
+    server.close(async () => {
+      await store.closeStore().catch(() => {});
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }).catch((err) => {
   console.error('Failed to initialize server:', err);
   process.exit(1);

@@ -1,21 +1,18 @@
 // https://javascript.info/js-animation
-function animate(options) {
-
+function animate (options) {
   var start = performance.now();
 
-  requestAnimationFrame(function animate(time) {
-    // timeFraction от 0 до 1
+  requestAnimationFrame(function step (time) {
     var timeFraction = (time - start) / options.duration;
     if (timeFraction > 1) timeFraction = 1;
 
-    // текущее состояние анимации
-    var progress = options.timing(timeFraction)
-
+    var progress = options.timing(timeFraction);
     options.draw(progress);
 
     if (timeFraction < 1) {
-      requestAnimationFrame(animate);
+      requestAnimationFrame(step);
     }
-
   });
 }
+
+window.animate = animate;
