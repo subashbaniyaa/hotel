@@ -199,13 +199,31 @@
 
     <main role="main">
 
-        <section class="jumbotron text-center">
+        <section class="jumbotron text-center pt-3 pb-4 mb-3">
             <div class="container-fluid px-3 px-md-4">
-                <div class="row" style="margin-top: -20px;">
-                    <div class="col-md-12 text-center">
-                        <img src="image/booknow-heritage.png?v=3d" alt="Hotel Heritage 3D Resort View" class="img-fluid mb-3" referrerpolicy="no-referrer"
-                            style="width: 580px; max-width: 100%; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
+                <div class="row mx-0">
+                    <div class="col-12 px-0 text-center">
+                        <img src="image/booknow-heritage.png?v=full" alt="Hotel Heritage Full Uncropped 3D Resort with Side Wings and Compound" class="img-fluid mb-2" referrerpolicy="no-referrer"
+                            style="width: auto; max-width: 100%; height: auto; max-height: 315px; max-height: min(315px, 42vh); object-fit: contain; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
                             ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
+                        <!-- Straight Line 5 Graduated Gold Stars -->
+                        <div class="d-flex justify-content-center align-items-center mt-1 mb-2" style="user-select: none;">
+                            <svg width="240" height="50" viewBox="0 0 256 54" role="img" aria-label="5 Star Hotel" style="max-width: 72%; height: auto; filter: drop-shadow(0 2px 4px rgba(184, 125, 8, 0.28));">
+                                <defs>
+                                    <linearGradient id="goldStarRowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" stop-color="#fff099"/>
+                                        <stop offset="45%" stop-color="#f7c933"/>
+                                        <stop offset="100%" stop-color="#cf8f08"/>
+                                    </linearGradient>
+                                    <path id="rowGoldStar" d="M0,-20 L4.82,-6.63 L19.02,-6.18 L7.80,2.53 L11.76,16.18 L0,8.20 L-11.76,16.18 L-7.80,2.53 L-19.02,-6.18 L-4.82,-6.63 Z" fill="url(#goldStarRowGrad)" stroke="#b37806" stroke-width="1.2" stroke-linejoin="round"/>
+                                </defs>
+                                <use href="#rowGoldStar" transform="translate(40,28) scale(0.50)"/>
+                                <use href="#rowGoldStar" transform="translate(78,28) scale(0.76)"/>
+                                <use href="#rowGoldStar" transform="translate(128,28) scale(1.16)"/>
+                                <use href="#rowGoldStar" transform="translate(178,28) scale(0.76)"/>
+                                <use href="#rowGoldStar" transform="translate(216,28) scale(0.50)"/>
+                            </svg>
+                        </div>
                     </div>
                 </div>
                 <div>
@@ -517,13 +535,163 @@
                     </div>
                 </div>
             </section>
-            <div class="row" style="margin-top: -20px;">
-                <div class="col-md-12 text-center">
-                    <img src="image/hotel.png" alt="Hotel Front" class="img-fluid rounded mb-1"
-                        style="width: 500px; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
-                        ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
+            <!-- Illustrated Demo Location Map -->
+            <section class="my-3" id="hotel-location-map">
+                <div class="card box-shadow" style="background-color: #f4f5f7; border: 1px solid #dee2e6; border-radius: 10px; overflow: hidden;">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap border-0"
+                        style="background-color: #e2e6ea; border-bottom: 1px solid rgba(33, 37, 41, 0.12) !important;">
+                        <h5 class="my-0 font-weight-normal" style="color: #212529;"><i class="fas fa-map-marker-alt mr-2"></i>Our Location</h5>
+                        <span class="font-weight-light" style="font-size: 0.95rem; color: #495057;">
+                            Tinkune, Kathmandu, Nepal
+                        </span>
+                    </div>
+                    <div class="card-body p-0" style="background-color: #f0ede6;">
+                        <svg viewBox="0 0 1100 380" width="100%" height="360" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated map showing Hotel Heritage in Tinkune, Kathmandu" style="display: block; width: 100%; height: 340px;">
+                            <defs>
+                                <filter id="pinShadow" x="-40%" y="-40%" width="180%" height="180%">
+                                    <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#212529" flood-opacity="0.28"/>
+                                </filter>
+                                <filter id="labelShadow" x="-20%" y="-20%" width="140%" height="160%">
+                                    <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#212529" flood-opacity="0.18"/>
+                                </filter>
+                            </defs>
+
+                            <!-- Base Map Land -->
+                            <rect width="1100" height="380" fill="#f1eee7"/>
+
+                            <!-- Subtle City Blocks -->
+                            <g fill="#e6e2d8" stroke="#dcd7cb" stroke-width="1">
+                                <rect x="24" y="20" width="145" height="90" rx="6"/>
+                                <rect x="195" y="18" width="120" height="72" rx="6"/>
+                                <rect x="345" y="24" width="155" height="82" rx="6"/>
+                                <rect x="615" y="20" width="160" height="86" rx="6"/>
+                                <rect x="815" y="18" width="125" height="78" rx="6"/>
+                                <rect x="965" y="24" width="115" height="100" rx="6"/>
+
+                                <rect x="20" y="138" width="130" height="105" rx="6"/>
+                                <rect x="175" y="128" width="110" height="75" rx="6"/>
+                                <rect x="320" y="150" width="115" height="85" rx="6"/>
+                                <rect x="660" y="155" width="135" height="82" rx="6"/>
+                                <rect x="820" y="130" width="115" height="95" rx="6"/>
+                                <rect x="960" y="150" width="125" height="105" rx="6"/>
+
+                                <rect x="30" y="275" width="165" height="86" rx="6"/>
+                                <rect x="225" y="268" width="155" height="92" rx="6"/>
+                                <rect x="425" y="278" width="135" height="82" rx="6"/>
+                                <rect x="605" y="276" width="160" height="84" rx="6"/>
+                                <rect x="805" y="268" width="135" height="92" rx="6"/>
+                                <rect x="968" y="280" width="112" height="82" rx="6"/>
+                            </g>
+
+                            <!-- Water / River Curve -->
+                            <path d="M-20,335 Q120,295 235,345 T510,360 T760,395" fill="none" stroke="#c7e1f4" stroke-width="26" stroke-linecap="round"/>
+                            <path d="M-20,335 Q120,295 235,345 T510,360 T760,395" fill="none" stroke="#b5d4eb" stroke-width="1.5" stroke-dasharray="10 8" stroke-linecap="round"/>
+
+                            <!-- Green Parks & Tinkune Triangular Plaza -->
+                            <path d="M475,205 L535,148 L595,205 Z" fill="#cbe2bf" stroke="#a6c894" stroke-width="2" stroke-linejoin="round"/>
+                            <rect x="630" y="34" width="120" height="58" rx="14" fill="#d3e7c8"/>
+                            <rect x="36" y="152" width="96" height="72" rx="12" fill="#d3e7c8"/>
+                            <rect x="838" y="282" width="84" height="60" rx="12" fill="#d3e7c8"/>
+                            <g fill="#9bc28b">
+                                <circle cx="535" cy="184" r="6"/>
+                                <circle cx="517" cy="196" r="5"/>
+                                <circle cx="553" cy="196" r="5"/>
+                                <circle cx="660" cy="60" r="7"/>
+                                <circle cx="695" cy="70" r="5.5"/>
+                                <circle cx="722" cy="54" r="6"/>
+                                <circle cx="68" cy="184" r="7"/>
+                                <circle cx="96" cy="196" r="6"/>
+                                <circle cx="868" cy="312" r="6.5"/>
+                                <circle cx="896" cy="306" r="5"/>
+                            </g>
+
+                            <!-- Secondary Roads (Casing + White Fill) -->
+                            <g fill="none" stroke="#d5cfc2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M180,-10 L180,390" stroke-width="14"/>
+                                <path d="M332,-10 L300,390" stroke-width="12"/>
+                                <path d="M800,-10 L800,390" stroke-width="14"/>
+                                <path d="M948,-10 L948,390" stroke-width="12"/>
+                                <path d="M-10,118 L1110,118" stroke-width="14"/>
+                                <path d="M-10,256 L1110,256" stroke-width="13"/>
+                            </g>
+                            <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M180,-10 L180,390" stroke-width="10"/>
+                                <path d="M332,-10 L300,390" stroke-width="8.5"/>
+                                <path d="M800,-10 L800,390" stroke-width="10"/>
+                                <path d="M948,-10 L948,390" stroke-width="8.5"/>
+                                <path d="M-10,118 L1110,118" stroke-width="10"/>
+                                <path d="M-10,256 L1110,256" stroke-width="9.5"/>
+                            </g>
+
+                            <!-- Main Arterial Highways (Ring Road & Araniko Hwy) -->
+                            <g fill="none" stroke="#d4c19a" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M535,-15 L535,140 L452,218 L452,395" stroke-width="24"/>
+                                <path d="M535,140 L620,218 L1115,218" stroke-width="22"/>
+                                <path d="M-15,218 L452,218" stroke-width="22"/>
+                            </g>
+                            <g fill="none" stroke="#ffe5ad" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M535,-15 L535,140 L452,218 L452,395" stroke-width="18"/>
+                                <path d="M535,140 L620,218 L1115,218" stroke-width="16"/>
+                                <path d="M-15,218 L452,218" stroke-width="16"/>
+                            </g>
+                            <!-- Subtle Center Lane Dashes -->
+                            <g fill="none" stroke="#e4c687" stroke-width="1.5" stroke-dasharray="10 10">
+                                <path d="M535,-15 L535,140 L452,218 L452,395"/>
+                                <path d="M535,140 L620,218 L1115,218"/>
+                                <path d="M-15,218 L452,218"/>
+                            </g>
+
+                            <!-- Road & Landmark Labels -->
+                            <g font-family="inherit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600" fill="#6f675b" letter-spacing="0.8">
+                                <text x="235" y="214">ARANIKO HIGHWAY</text>
+                                <text x="720" y="214">KOTESHWOR ROAD</text>
+                                <text x="640" y="122">SINAMANGAL ROAD</text>
+                                <text x="539" y="68" transform="rotate(90 539 68)">RING ROAD</text>
+                                <text x="456" y="346" transform="rotate(-90 456 346)">RING ROAD</text>
+                            </g>
+
+                            <!-- Small Secondary Landmark Markers -->
+                            <g font-family="inherit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#5b6658" font-weight="600">
+                                <circle cx="690" cy="63" r="4" fill="#5d9451"/>
+                                <text x="699" y="67">City Park</text>
+                                <circle cx="84" cy="188" r="4" fill="#5d9451"/>
+                                <text x="93" y="192">Garden Square</text>
+                                <circle cx="912" cy="118" r="4" fill="#4f7fb0"/>
+                                <text x="850" y="108" fill="#496889">Airport Rd &rarr;</text>
+                                <text x="535" y="194" text-anchor="middle" font-size="9.5" fill="#4d6e42">Tinkune</text>
+                            </g>
+
+                            <!-- Hotel Heritage Location Marker & Floating Callout -->
+                            <g transform="translate(535, 146)">
+                                <!-- Soft Ground Pulse Ring -->
+                                <ellipse cx="0" cy="2" rx="22" ry="8" fill="rgba(220, 53, 69, 0.22)"/>
+                                <ellipse cx="0" cy="2" rx="11" ry="4" fill="rgba(220, 53, 69, 0.35)"/>
+
+                                <!-- Location Drop Pin -->
+                                <g filter="url(#pinShadow)" transform="translate(0, -4)">
+                                    <path d="M0,4 C-11,-10 -20,-19 -20,-30 C-20,-41 -11,-50 0,-50 C11,-50 20,-41 20,-30 C20,-19 11,-10 0,4 Z" fill="#d93025" stroke="#ffffff" stroke-width="2.5"/>
+                                    <circle cx="0" cy="-30" r="7.5" fill="#ffffff"/>
+                                    <circle cx="0" cy="-30" r="3" fill="#d93025"/>
+                                </g>
+
+                                <!-- Floating Hotel Name Callout Card -->
+                                <g transform="translate(0, -106)" filter="url(#labelShadow)">
+                                    <rect x="-86" y="0" width="172" height="48" rx="9" fill="#ffffff" stroke="#dee2e6" stroke-width="1"/>
+                                    <polygon points="-7,48 7,48 0,55" fill="#ffffff"/>
+                                    <text x="0" y="21" text-anchor="middle" font-family="inherit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700" fill="#212529">Hotel Heritage</text>
+                                    <text x="0" y="38" text-anchor="middle" font-family="inherit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#6c757d">Tinkune, Kathmandu</text>
+                                </g>
+                            </g>
+
+                            <!-- Subtle Illustrative Map Badge -->
+                            <g transform="translate(966, 344)">
+                                <rect x="0" y="0" width="120" height="24" rx="5" fill="rgba(255,255,255,0.88)" stroke="#d6d2c7" stroke-width="1"/>
+                                <text x="60" y="16" text-anchor="middle" font-family="inherit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10" font-weight="600" fill="#6c757d">Demo Map View</text>
+                            </g>
+                        </svg>
+                    </div>
                 </div>
-            </div>
+            </section>
 
             <!-- Guest Reviews & Ratings -->
             <section class="my-3" id="guest-reviews-section">
@@ -533,11 +701,11 @@
                         ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1)
                         : '0.0';
                 %>
-                <div class="card box-shadow border-0" style="background-color: #e6dff5; border-radius: 10px; overflow: hidden;">
+                <div class="card box-shadow" style="background-color: #f4f5f7; border: 1px solid #dee2e6; border-radius: 10px; overflow: hidden;">
                     <div class="card-header d-flex justify-content-between align-items-center flex-wrap border-0"
-                        style="background-color: #cfc2ea; border-bottom: 1px solid rgba(58, 43, 94, 0.14) !important;">
-                        <h5 class="my-0 font-weight-normal" style="color: #2f234d;">Guest Reviews</h5>
-                        <span class="font-weight-light" style="font-size: 0.95rem; color: #433566;">
+                        style="background-color: #e2e6ea; border-bottom: 1px solid rgba(33, 37, 41, 0.12) !important;">
+                        <h5 class="my-0 font-weight-normal" style="color: #212529;"><i class="fas fa-comments mr-2"></i>Guest Reviews</h5>
+                        <span class="font-weight-light" style="font-size: 0.95rem; color: #495057;">
                             <% if (reviewCount > 0) { %>
                                 <span class="text-warning mr-1" style="font-size: 0.85rem;">
                                     <% for (let s = 1; s <= 5; s++) { %>
@@ -562,19 +730,19 @@
                                                         <i class="<%= s <= Number(rv.rating) ? 'fas' : 'far' %> fa-star"></i>
                                                     <% } %>
                                                 </span>
-                                                <span class="font-weight-light" style="font-size: 0.85rem; color: #544575;">
+                                                <span class="font-weight-light" style="font-size: 0.85rem; color: #6c757d;">
                                                     <%= rv.room_type %> &middot; <%= rv.created_at ? String(rv.created_at).slice(0, 10) : '' %>
                                                 </span>
                                             </div>
-                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem; color: #2f234d;"><%= rv.title %></p>
-                                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #433566;"><%= rv.comment %></p>
-                                            <span class="font-weight-light" style="font-size: 0.85rem; color: #544575;">&mdash; <%= rv.guest_name %></span>
+                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem; color: #212529;"><%= rv.title %></p>
+                                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #495057;"><%= rv.comment %></p>
+                                            <span class="font-weight-light" style="font-size: 0.85rem; color: #6c757d;">&mdash; <%= rv.guest_name %></span>
                                         </div>
                                     </div>
                                 <% }); %>
                             </div>
                         <% } else { %>
-                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #433566;">
+                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #495057;">
                                 No guest reviews yet. Reviews can be shared after check-out from your Bookings panel.
                             </p>
                         <% } %>
