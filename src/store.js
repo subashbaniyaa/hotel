@@ -328,6 +328,39 @@ const hotelSettings = {
   taxPct: 13
 };
 
+// Seed starter in-room dining menu (3 options each for BREAKFAST, LUNCH, DINNER)
+const SEED_MENU_DATA = [
+  { name: 'Heritage Himalayan Breakfast', category: 'BREAKFAST', description: 'Two eggs to order, hash browns, toast, seasonal fruit and tea or coffee.', price: 450, is_veg: 1, is_available: 1 },
+  { name: 'Nepali Sel Roti & Aloo Tarkari', category: 'BREAKFAST', description: 'Traditional sweet rice rings served hot with spiced potato curry and achar.', price: 320, is_veg: 1, is_available: 1 },
+  { name: 'Masala Omelette & Toast', category: 'BREAKFAST', description: 'Three-egg spiced omelette with buttered toast and milk tea.', price: 280, is_veg: 0, is_available: 1 },
+  { name: 'Traditional Nepali Thali (Veg)', category: 'LUNCH', description: 'Steamed rice, black lentil dal, seasonal tarkari, saag and achar.', price: 520, is_veg: 1, is_available: 1 },
+  { name: 'Traditional Nepali Thali (Chicken)', category: 'LUNCH', description: 'Steamed rice, black dal, spiced local chicken curry, saag and achar.', price: 640, is_veg: 0, is_available: 1 },
+  { name: 'Steamed Chicken Momo (10 pcs)', category: 'LUNCH', description: 'Handmade minced chicken dumplings served with roasted sesame achar.', price: 340, is_veg: 0, is_available: 1 },
+  { name: 'Butter Chicken & Garlic Naan', category: 'DINNER', description: 'Tender chicken in velvety tomato-butter gravy with two garlic naan.', price: 680, is_veg: 0, is_available: 1 },
+  { name: 'Paneer Tikka Masala & Jeera Rice', category: 'DINNER', description: 'Char-grilled cottage cheese in spiced masala sauce with cumin rice.', price: 590, is_veg: 1, is_available: 1 },
+  { name: 'Grilled Himalayan Trout', category: 'DINNER', description: 'Herb-crusted local trout with garlic greens, lemon butter and mash.', price: 890, is_veg: 0, is_available: 1 }
+];
+
+const menuItems = new Map();
+let nextMenuItemId = 1;
+for (const m of SEED_MENU_DATA) {
+  const id = nextMenuItemId++;
+  menuItems.set(id, {
+    item_id: id,
+    name: m.name,
+    category: m.category,
+    description: m.description,
+    price: round2(m.price),
+    is_veg: m.is_veg,
+    is_available: m.is_available,
+    created_at: isoDaysAgo(15)
+  });
+}
+
+const foodOrders = new Map();
+let nextFoodOrderId = 1;
+let nextFoodOrderItemId = 1;
+
 let nextCid = 4;
 let nextBookingId = 5;
 let nextReviewId = 2;
@@ -435,6 +468,10 @@ const memoryStore = {
     }
     for (const mail of emailLogs) {
       if (mail.cid === id) mail.cid = null;
+    }
+    for (const fo of foodOrders.values()) {
+      if (fo.cid === id) fo.cid = null;
+      if (fo.booking_id && !bookings.has(fo.booking_id)) fo.booking_id = null;
     }
     return true;
   },
@@ -750,6 +787,12 @@ const memoryStore = {
     newRoom.housekeeping_status = 'OCCUPIED';
     booking.room_id = newRoom.room_id;
     booking.room_number = newRoom.room_number;
+    for (const fo of foodOrders.values()) {
+      const fSt = String(fo.status || '').toUpperCase();
+      if (Number(fo.booking_id) === Number(bookingId) && (fSt === 'PENDING' || fSt === 'PREPARING')) {
+        fo.room_number = newRoom.room_number;
+      }
+    }
 
     const cleanNote = notes !== null ? String(notes).trim() : '';
     const transferTag = oldRoomNumber
@@ -918,6 +961,9 @@ const memoryStore = {
       for (const [rid, rv] of reviews.entries()) {
         if (rv.booking_id === bid) reviews.delete(rid);
       }
+      for (const fo of foodOrders.values()) {
+        if (fo.booking_id === bid) fo.booking_id = null;
+      }
     }
     return deleted;
   },
@@ -1028,6 +1074,213 @@ const memoryStore = {
       }
       return true;
     });
+  },
+
+  async getMenuItems () {
+    const catOrder = { BREAKFAST: 1, LUNCH: 2, DINNER: 3, DRINKS: 4 };
+    return Array.from(menuItems.values())
+      .map((m) => ({ ...m }))
+      .sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9) || a.item_id - b.item_id);
+  },
+
+  async getMenuItemById (itemId) {
+    const m = menuItems.get(Number(itemId));
+    return m ? { ...m } : null;
+  },
+
+  async saveMenuItem ({ item_id = null, name, category, description = '', price, is_veg = 1, is_available = 1 }) {
+    const cleanName = truncateUtf8Bytes(String(name || '').trim(), 100);
+    const cleanCat = String(category || 'BREAKFAST').toUpperCase().trim();
+    const cleanDesc = truncateUtf8Bytes(String(description || '').trim(), 250);
+    const cleanPrice = round2(Number(price));
+    const vegFlag = Number(is_veg) ? 1 : 0;
+    const availFlag = Number(is_available) ? 1 : 0;
+
+    if (item_id && menuItems.has(Number(item_id))) {
+      const existing = menuItems.get(Number(item_id));
+      existing.name = cleanName;
+      existing.category = cleanCat;
+      existing.description = cleanDesc;
+      existing.price = cleanPrice;
+      existing.is_veg = vegFlag;
+      existing.is_available = availFlag;
+      return { ...existing };
+    }
+    const id = nextMenuItemId++;
+    const record = {
+      item_id: id,
+      name: cleanName,
+      category: cleanCat,
+      description: cleanDesc,
+      price: cleanPrice,
+      is_veg: vegFlag,
+      is_available: availFlag,
+      created_at: new Date().toISOString()
+    };
+    menuItems.set(id, record);
+    return { ...record };
+  },
+
+  async toggleMenuItemAvailability (itemId, isAvailable) {
+    const m = menuItems.get(Number(itemId));
+    if (!m) return null;
+    m.is_available = Number(isAvailable) ? 1 : 0;
+    return { ...m };
+  },
+
+  async deleteMenuItem (itemId) {
+    return menuItems.delete(Number(itemId));
+  },
+
+  async getAllFoodOrders () {
+    return Array.from(foodOrders.values())
+      .map((fo) => {
+        const owner = fo.cid != null ? customers.get(Number(fo.cid)) : null;
+        return {
+          ...fo,
+          guest_name: owner ? owner.fullname : (fo.guest_name || 'Guest'),
+          guest_email: owner ? owner.email : (fo.guest_email || ''),
+          items: fo.items.map((it) => ({ ...it }))
+        };
+      })
+      .sort((a, b) => b.order_id - a.order_id);
+  },
+
+  async getFoodOrdersByCid (cid) {
+    const id = Number(cid);
+    return Array.from(foodOrders.values())
+      .filter((fo) => fo.cid === id)
+      .map((fo) => ({
+        ...fo,
+        items: fo.items.map((it) => ({ ...it }))
+      }))
+      .sort((a, b) => b.order_id - a.order_id);
+  },
+
+  async getFoodOrderById (orderId) {
+    const fo = foodOrders.get(Number(orderId));
+    if (!fo) return null;
+    const owner = fo.cid != null ? customers.get(Number(fo.cid)) : null;
+    return {
+      ...fo,
+      guest_name: owner ? owner.fullname : (fo.guest_name || 'Guest'),
+      guest_email: owner ? owner.email : (fo.guest_email || ''),
+      items: fo.items.map((it) => ({ ...it }))
+    };
+  },
+
+  async createFoodOrder ({ booking_id = null, cid = null, room_number = '', service_type = 'ROOM_SERVICE', billing_mode = 'ROOM_BILL', subtotal, tax_amount, total_amount, notes = '', items = [] }) {
+    const id = nextFoodOrderId++;
+    const now = new Date().toISOString();
+    const orderItems = items.map((it) => ({
+      order_item_id: nextFoodOrderItemId++,
+      order_id: id,
+      item_id: it.item_id != null ? Number(it.item_id) : null,
+      item_name: truncateUtf8Bytes(String(it.item_name || ''), 100),
+      unit_price: round2(Number(it.unit_price)),
+      quantity: Number(it.quantity),
+      line_total: round2(Number(it.line_total))
+    }));
+    const owner = cid != null ? customers.get(Number(cid)) : null;
+    const record = {
+      order_id: id,
+      booking_id: booking_id != null ? Number(booking_id) : null,
+      cid: cid != null ? Number(cid) : null,
+      guest_name: owner ? owner.fullname : 'Guest',
+      guest_email: owner ? owner.email : '',
+      room_number: String(room_number || ''),
+      service_type: service_type === 'DINE_IN' ? 'DINE_IN' : 'ROOM_SERVICE',
+      billing_mode: billing_mode === 'PAY_SEPARATELY' ? 'PAY_SEPARATELY' : 'ROOM_BILL',
+      payment_status: 'UNPAID',
+      posted_to_room: 0,
+      status: 'PENDING',
+      subtotal: round2(Number(subtotal)),
+      tax_amount: round2(Number(tax_amount)),
+      total_amount: round2(Number(total_amount)),
+      notes: truncateUtf8Bytes(String(notes || '').trim(), 300),
+      created_at: now,
+      updated_at: now,
+      items: orderItems
+    };
+    foodOrders.set(id, record);
+    return {
+      ...record,
+      items: record.items.map((it) => ({ ...it }))
+    };
+  },
+
+  async updateFoodOrderStatus (orderId, { status = null, payment_status = null } = {}) {
+    const fo = foodOrders.get(Number(orderId));
+    if (!fo) return { ok: false, error: 'Food order not found.' };
+
+    const curStatus = String(fo.status || '').toUpperCase();
+    let postedAmount = 0;
+
+    if (status) {
+      const nextStatus = String(status).toUpperCase().trim();
+      if (!['PENDING', 'PREPARING', 'SERVED', 'CANCELLED'].includes(nextStatus)) {
+        return { ok: false, error: 'Invalid order status.' };
+      }
+      if (curStatus === 'CANCELLED' && nextStatus !== 'CANCELLED') {
+        return { ok: false, error: 'Cancelled orders cannot be reopened.' };
+      }
+      if (nextStatus === 'CANCELLED' && fo.posted_to_room === 1) {
+        return { ok: false, error: 'This order is already posted to the room bill and cannot be cancelled.' };
+      }
+      if (curStatus === 'SERVED' && nextStatus !== 'SERVED') {
+        return { ok: false, error: 'Served orders cannot be moved back.' };
+      }
+      fo.status = nextStatus;
+
+      // Atomically and idempotently post ROOM_BILL order to the booking folio once when served
+      if (nextStatus === 'SERVED' && fo.billing_mode === 'ROOM_BILL' && fo.posted_to_room === 0 && fo.booking_id != null) {
+        const b = bookings.get(Number(fo.booking_id));
+        if (b) {
+          b.extra_charges = round2(Number(b.extra_charges || 0) + Number(fo.total_amount || 0));
+          b.total_price = round2(Number(b.total_price || 0) + Number(fo.total_amount || 0));
+          if (String(b.payment_status || '').toUpperCase() === 'PAID') {
+            b.payment_status = 'PARTIAL';
+          }
+          fo.posted_to_room = 1;
+          fo.payment_status = 'POSTED_TO_ROOM';
+          postedAmount = Number(fo.total_amount || 0);
+        }
+      }
+    }
+
+    if (payment_status) {
+      const nextPay = String(payment_status).toUpperCase().trim();
+      if (!['UNPAID', 'PAID', 'REFUNDED'].includes(nextPay)) {
+        return { ok: false, error: 'Invalid payment status.' };
+      }
+      if (fo.posted_to_room === 1) {
+        return { ok: false, error: 'Room-billed orders are settled through the room booking folio.' };
+      }
+      if (fo.status === 'CANCELLED' && nextPay === 'PAID') {
+        return { ok: false, error: 'Cancelled orders cannot be marked paid.' };
+      }
+      fo.payment_status = nextPay;
+    }
+
+    fo.updated_at = new Date().toISOString();
+    return {
+      ok: true,
+      postedAmount,
+      order: { ...fo, items: fo.items.map((it) => ({ ...it })) }
+    };
+  },
+
+  async cancelCustomerFoodOrder (orderId, cid) {
+    const fo = foodOrders.get(Number(orderId));
+    if (!fo || fo.cid !== Number(cid)) {
+      return { ok: false, error: 'Order not found.' };
+    }
+    if (String(fo.status).toUpperCase() !== 'PENDING') {
+      return { ok: false, error: 'Only pending orders can be cancelled before preparation starts.' };
+    }
+    fo.status = 'CANCELLED';
+    fo.updated_at = new Date().toISOString();
+    return { ok: true, order: { ...fo, items: fo.items.map((it) => ({ ...it })) } };
   }
 };
 
@@ -1116,5 +1369,16 @@ module.exports = {
   createEmailLog: (...a) => active().createEmailLog(...a),
   getAllEmailLogs: (...a) => active().getAllEmailLogs(...a),
   getEmailLogsByCid: (...a) => active().getEmailLogsByCid(...a),
-  hasReminderForBooking: (...a) => active().hasReminderForBooking(...a)
+  hasReminderForBooking: (...a) => active().hasReminderForBooking(...a),
+  getMenuItems: (...a) => active().getMenuItems(...a),
+  getMenuItemById: (...a) => active().getMenuItemById(...a),
+  saveMenuItem: (...a) => active().saveMenuItem(...a),
+  toggleMenuItemAvailability: (...a) => active().toggleMenuItemAvailability(...a),
+  deleteMenuItem: (...a) => active().deleteMenuItem(...a),
+  getAllFoodOrders: (...a) => active().getAllFoodOrders(...a),
+  getFoodOrdersByCid: (...a) => active().getFoodOrdersByCid(...a),
+  getFoodOrderById: (...a) => active().getFoodOrderById(...a),
+  createFoodOrder: (...a) => active().createFoodOrder(...a),
+  updateFoodOrderStatus: (...a) => active().updateFoodOrderStatus(...a),
+  cancelCustomerFoodOrder: (...a) => active().cancelCustomerFoodOrder(...a)
 };

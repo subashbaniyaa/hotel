@@ -181,6 +181,12 @@
                                             <%= existingReview ? ('Edit Review (' + existingReview.rating + '★)') : 'Leave Review' %>
                                         </button>
                                     <% } %>
+                                    <% if (statusUpper === 'CHECKED_IN') { %>
+                                        <button type="button" class="btn btn-sm btn-outline-dark open-food-order-for-booking"
+                                            data-booking-id="<%= v.id %>">
+                                            Order Food
+                                        </button>
+                                    <% } %>
                                     <% if (statusUpper === 'PENDING') { %>
                                         <button type="button" class="btn btn-sm btn-outline-danger cancel-my-booking-btn"
                                             data-booking-id="<%= v.id %>">
@@ -194,6 +200,72 @@
                 </tbody>
             </table>
             </div>
+            <%
+                const myOrders = (typeof customerFoodOrders !== 'undefined' && Array.isArray(customerFoodOrders)) ? customerFoodOrders : [];
+            %>
+            <div class="d-flex justify-content-between align-items-center mt-4 mb-2 flex-wrap">
+                <h6 class="mb-0 font-weight-normal"><i class="fas fa-utensils mr-2"></i>My Food Orders (<%= myOrders.length %>)</h6>
+                <button type="button" class="btn btn-sm btn-dark" id="openFoodCartBtn">
+                    <i class="fas fa-utensils mr-1"></i>Order Food (<span id="foodCartCount">0</span>)
+                </button>
+            </div>
+            <% if (myOrders.length === 0) { %>
+                <p class="small text-muted mb-2">No food orders yet. Once checked in, click <strong>Order Food</strong> to add Breakfast, Lunch, or Dinner to your stay.</p>
+            <% } else { %>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered mb-0">
+                        <thead class="thead-light">
+                            <tr>
+                                <th>Order #</th>
+                                <th>Room / Service</th>
+                                <th>Dishes</th>
+                                <th>Total</th>
+                                <th>Billing</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% myOrders.forEach(function (fo) {
+                                const foSt = String(fo.status || 'PENDING').toUpperCase();
+                                const foPay = String(fo.payment_status || 'UNPAID').toUpperCase();
+                                const foBadge = foSt === 'SERVED' ? 'badge-success'
+                                    : (foSt === 'PREPARING' ? 'badge-info'
+                                    : (foSt === 'CANCELLED' ? 'badge-secondary' : 'badge-warning'));
+                            %>
+                                <tr>
+                                    <td>#<%= fo.order_id %></td>
+                                    <td>
+                                        <%= fo.room_number ? ('Room ' + fo.room_number) : ('Booking #' + fo.booking_id) %>
+                                        <div class="small text-muted"><%= fo.service_type === 'DINE_IN' ? 'Dine-In' : 'Room Service' %></div>
+                                    </td>
+                                    <td class="small">
+                                        <% (fo.items || []).forEach(function (it) { %>
+                                            <div><%= it.quantity %>&times; <%= it.item_name %></div>
+                                        <% }); %>
+                                        <% if (fo.notes) { %>
+                                            <div class="text-muted font-italic">Note: <%= fo.notes %></div>
+                                        <% } %>
+                                    </td>
+                                    <td>Rs. <%= Number(fo.total_amount || 0).toFixed(2) %></td>
+                                    <td class="small">
+                                        <div><%= fo.billing_mode === 'ROOM_BILL' ? 'Room Bill' : 'Pay Separately' %></div>
+                                        <span class="text-muted"><%= foPay.replace(/_/g, ' ') %></span>
+                                    </td>
+                                    <td><span class="badge <%= foBadge %>"><%= foSt %></span></td>
+                                    <td>
+                                        <% if (foSt === 'PENDING') { %>
+                                            <button type="button" class="btn btn-sm btn-outline-danger cancel-food-order-btn" data-order-id="<%= fo.order_id %>">Cancel</button>
+                                        <% } else { %>
+                                            <span class="text-muted small">&mdash;</span>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }); %>
+                        </tbody>
+                    </table>
+                </div>
+            <% } %>
         </div>
     </header>
 
@@ -415,25 +487,17 @@
         </div>
 
         <div class="container-fluid px-3 px-md-4 py-4">
-            <section class="py-3"
-                style="background-color: #cfe2ff; border-radius: 10px; margin: 15px 0; display: flex; align-items: center; justify-content: center;">
-
+            <section class="minimal-band py-5 my-4">
                 <div class="container text-center">
-                    <br>
-                    <img src="image/fac.png" alt="Special Offer" width="60" height="60"
-                        style="margin-bottom: 10px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
+                    <img src="image/fac.png" alt="Amenities" width="52" height="52"
+                        style="margin-bottom: 12px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
                         ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
-                    <div class="container text-center">
-                        <h1 class="display-4">Amenities</h1>
-                        <BR>
-
-                        <p class="lead mb-3">
-                            Luxurious comfort, personalized service, and comprehensive amenities.<br>
-                            24/7 concierge and room service, spacious soundproofed rooms with premium bedding,<br>
-                            gourmet dining, state-of-the-art fitness center, full-service spa, swimming pool,<br>
-                            business center, complimentary Wi-Fi, and elegant in-room conveniences.
-                        </p>
-                    </div>
+                    <h2 class="display-4 mb-3" style="font-size: 2.4rem;">Amenities</h2>
+                    <p class="lead text-muted mb-0">
+                        Luxurious comfort, personalized service, and comprehensive amenities.<br>
+                        24/7 concierge and room service, spacious soundproofed rooms with premium bedding,<br>
+                        in-room dining, fitness center, spa, swimming pool, business center, and complimentary Wi-Fi.
+                    </p>
                 </div>
             </section>
 
@@ -521,20 +585,16 @@
                 </div>
             </div>
 
-            <section class="py-3" style="background-color: #f8d7da; border-radius: 10px; margin: 15px 0;">
-                <br>
+            <section class="minimal-band py-5 my-4">
                 <div class="container text-center">
-                    <img src="image/offer.png" alt="Special Offer" width="50" height="50"
-                        style="margin-bottom: 10px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
+                    <img src="image/offer.png" alt="Special Offer" width="44" height="44"
+                        style="margin-bottom: 12px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
                         ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
-                    <div class="container text-center">
-                        <h1 class="display-4">Offer!</h1>
-                        <BR>
-                        <p class="lead mb-3">Get <%= settings.deluxeDiscountPct %>% OFF on Deluxe Room bookings! <br> Book now and save big
-                            on your stay.</p>
-                    </div>
+                    <h2 class="display-4 mb-2" style="font-size: 2.4rem;">Offer</h2>
+                    <p class="lead text-muted mb-0">Get <%= settings.deluxeDiscountPct %>% OFF on Deluxe Room bookings.<br>Book now and save on your stay.</p>
                 </div>
             </section>
+
             <!-- Illustrated Demo Location Map -->
             <section class="my-3" id="hotel-location-map">
                 <div class="card box-shadow" style="background-color: #f4f5f7; border: 1px solid #dee2e6; border-radius: 10px; overflow: hidden;">
@@ -693,93 +753,86 @@
                 </div>
             </section>
 
-            <!-- Guest Reviews & Ratings -->
-            <section class="my-3" id="guest-reviews-section">
+            <!-- Guest Reviews & Ratings (Minimal Open Layout) -->
+            <section class="py-4 my-4" id="guest-reviews-section">
                 <%
                     const reviewCount = reviews ? reviews.length : 0;
                     const avgRating = reviewCount > 0
                         ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1)
                         : '0.0';
                 %>
-                <div class="card box-shadow" style="background-color: #f4f5f7; border: 1px solid #dee2e6; border-radius: 10px; overflow: hidden;">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap border-0"
-                        style="background-color: #e2e6ea; border-bottom: 1px solid rgba(33, 37, 41, 0.12) !important;">
-                        <h5 class="my-0 font-weight-normal" style="color: #212529;"><i class="fas fa-comments mr-2"></i>Guest Reviews</h5>
-                        <span class="font-weight-light" style="font-size: 0.95rem; color: #495057;">
-                            <% if (reviewCount > 0) { %>
-                                <span class="text-warning mr-1" style="font-size: 0.85rem;">
-                                    <% for (let s = 1; s <= 5; s++) { %>
-                                        <i class="<%= s <= Math.round(Number(avgRating)) ? 'fas' : 'far' %> fa-star"></i>
-                                    <% } %>
-                                </span>
-                                <%= avgRating %> / 5 &middot; <%= reviewCount %> <%= reviewCount === 1 ? 'review' : 'reviews' %>
-                            <% } else { %>
-                                Verified stays
-                            <% } %>
-                        </span>
-                    </div>
-                    <div class="card-body pt-3 pb-2">
+                <div class="minimal-section-head d-flex justify-content-between align-items-center flex-wrap mb-4">
+                    <h4 class="my-0 font-weight-normal" style="color: #212529;">
+                        <i class="fas fa-comments mr-2 text-muted"></i>Guest Reviews
+                    </h4>
+                    <span class="font-weight-light" style="font-size: 0.95rem; color: #6c757d;">
                         <% if (reviewCount > 0) { %>
-                            <div class="row">
-                                <% reviews.slice(0, 6).forEach(function (rv) { %>
-                                    <div class="col-md-4 mb-3">
-                                        <div class="h-100 py-1 px-md-2">
-                                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                                <span class="text-warning" style="font-size: 0.82rem;">
-                                                    <% for (let s = 1; s <= 5; s++) { %>
-                                                        <i class="<%= s <= Number(rv.rating) ? 'fas' : 'far' %> fa-star"></i>
-                                                    <% } %>
-                                                </span>
-                                                <span class="font-weight-light" style="font-size: 0.85rem; color: #6c757d;">
-                                                    <%= rv.room_type %> &middot; <%= rv.created_at ? String(rv.created_at).slice(0, 10) : '' %>
-                                                </span>
-                                            </div>
-                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem; color: #212529;"><%= rv.title %></p>
-                                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #495057;"><%= rv.comment %></p>
-                                            <span class="font-weight-light" style="font-size: 0.85rem; color: #6c757d;">&mdash; <%= rv.guest_name %></span>
-                                        </div>
-                                    </div>
-                                <% }); %>
-                            </div>
+                            <span class="text-warning mr-1" style="font-size: 0.85rem;">
+                                <% for (let s = 1; s <= 5; s++) { %>
+                                    <i class="<%= s <= Math.round(Number(avgRating)) ? 'fas' : 'far' %> fa-star"></i>
+                                <% } %>
+                            </span>
+                            <%= avgRating %> / 5 &middot; <%= reviewCount %> <%= reviewCount === 1 ? 'review' : 'reviews' %>
                         <% } else { %>
-                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #495057;">
-                                No guest reviews yet. Reviews can be shared after check-out from your Bookings panel.
-                            </p>
+                            Verified stays
                         <% } %>
-                    </div>
+                    </span>
                 </div>
+                <% if (reviewCount > 0) { %>
+                    <div class="row">
+                        <% reviews.slice(0, 6).forEach(function (rv) { %>
+                            <div class="col-md-4 mb-4">
+                                <div class="h-100 pb-3" style="border-bottom: 1px solid #edf0f2;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="text-warning" style="font-size: 0.82rem;">
+                                            <% for (let s = 1; s <= 5; s++) { %>
+                                                <i class="<%= s <= Number(rv.rating) ? 'fas' : 'far' %> fa-star"></i>
+                                            <% } %>
+                                        </span>
+                                        <span class="font-weight-light" style="font-size: 0.82rem; color: #6c757d;">
+                                            <%= rv.room_type %> &middot; <%= rv.created_at ? String(rv.created_at).slice(0, 10) : '' %>
+                                        </span>
+                                    </div>
+                                    <p class="mb-1 font-weight-bold" style="font-size: 0.98rem; color: #212529;"><%= rv.title %></p>
+                                    <p class="font-weight-light mb-2" style="font-size: 0.94rem; color: #495057; line-height: 1.5;"><%= rv.comment %></p>
+                                    <span class="small text-muted">&mdash; <%= rv.guest_name %></span>
+                                </div>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <p class="font-weight-light mb-0 text-muted" style="font-size: 0.95rem;">
+                        No guest reviews yet. Reviews can be shared after check-out from your Bookings panel.
+                    </p>
+                <% } %>
             </section>
 
-            <section class="py-3"
-                style="background-color: #f8d7da; border-radius: 10px; margin: 15px 0; display: flex; align-items: center; justify-content: center;">
+            <!-- Reach Us (Minimal Open Layout) -->
+            <section class="minimal-band-top py-5 mt-3">
                 <div class="container text-center">
-                    <br>
-                    <div class="container text-center">
-                        <img src="image/cus.png" alt="Special Offer" width="50" height="50"
-                            style="margin-bottom: 10px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
-                            ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
-                    </div>
-                    <h1 class="display-4">Reach Us</h1>
-                    <p class="lead mb-3">For reservations and inquiries, please contact us at:</p>
-                    <br>
-                    <div class="row justify-content-center mt-3">
-                        <div class="col-md-3">
-                            <img src="image/call.png" alt="Call" class="img-fluid mb-1"
+                    <img src="image/cus.png" alt="Reach Us" width="44" height="44"
+                        style="margin-bottom: 12px; transform: none !important; -webkit-transform: none !important; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
+                        ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
+                    <h2 class="display-4 mb-2" style="font-size: 2.4rem;">Reach Us</h2>
+                    <p class="lead text-muted mb-4">For reservations and inquiries, please contact us at:</p>
+                    <div class="row justify-content-center">
+                        <div class="col-md-3 mb-3 mb-md-0">
+                            <img src="image/call.png" alt="Call" class="img-fluid mb-2"
                                 style="width: 20px; height: 20px; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
                                 draggable="false" ondragstart="return false" oncontextmenu="return false" onselectstart="return false">
-                            <p class="mb-0">+977-9-876543210</p>
+                            <p class="mb-0 text-dark">+977-9-876543210</p>
+                        </div>
+                        <div class="col-md-3 mb-3 mb-md-0">
+                            <img src="image/gmail.png" alt="Email" class="img-fluid mb-2"
+                                style="width: 20px; height: 20px; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
+                                draggable="false" ondragstart="return false" oncontextmenu="return false" onselectstart="return false">
+                            <p class="mb-0 text-dark">info@hotelheritage.com</p>
                         </div>
                         <div class="col-md-3">
-                            <img src="image/gmail.png" alt="Email" class="img-fluid mb-1"
+                            <img src="image/location.png" alt="Location" class="img-fluid mb-2"
                                 style="width: 20px; height: 20px; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
                                 draggable="false" ondragstart="return false" oncontextmenu="return false" onselectstart="return false">
-                            <p class="mb-0">info@hotelheritage.com</p>
-                        </div>
-                        <div class="col-md-3">
-                            <img src="image/location.png" alt="Location" class="img-fluid mb-1"
-                                style="width: 20px; height: 20px; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; pointer-events: none;"
-                                draggable="false" ondragstart="return false" oncontextmenu="return false" onselectstart="return false">
-                            <p class="mb-0">Tinkune, Kathmandu</p>
+                            <p class="mb-0 text-dark">Tinkune, Kathmandu</p>
                         </div>
                     </div>
                 </div>
@@ -1093,7 +1146,7 @@
                                     <tr><td>Room Subtotal</td><td class="text-right">Rs. <span id="rcptBase"></span></td></tr>
                                     <tr><td>Discount</td><td class="text-right text-success">- Rs. <span id="rcptDiscount"></span></td></tr>
                                     <tr><td>Taxes</td><td class="text-right">Rs. <span id="rcptTax"></span></td></tr>
-                                    <tr id="rcptExtraRow" style="display:none;"><td>Extra / Late Check-out Charges</td><td class="text-right">Rs. <span id="rcptExtra"></span></td></tr>
+                                    <tr id="rcptExtraRow" style="display:none;"><td>Dining / Extra &amp; Late Check-out Charges</td><td class="text-right">Rs. <span id="rcptExtra"></span></td></tr>
                                     <tr><td>Total</td><td class="text-right">Rs. <span id="rcptTotal"></span></td></tr>
                                 </tbody>
                             </table>
@@ -1695,6 +1748,151 @@
 
         });
     </script>
+    <!-- Booked Guest Food Ordering Modal (Breakfast, Lunch & Dinner) -->
+    <%
+        const menuList = (typeof menuItems !== 'undefined' && Array.isArray(menuItems)) ? menuItems : [];
+        const checkedInStays = (isSessionExists && Array.isArray(cBookings))
+            ? cBookings.filter(function (b) { return String(b.status || '').toUpperCase() === 'CHECKED_IN'; })
+            : [];
+    %>
+    <div class="modal fade" id="foodCartModal" tabindex="-1" role="dialog" aria-labelledby="foodCartModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-white border-bottom">
+                    <h5 class="modal-title font-weight-normal" id="foodCartModalTitle">
+                        <i class="fas fa-utensils mr-2 text-muted"></i>Order Food &amp; Room Service
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="foodCartAlert"></div>
+
+                    <% if (!isSessionExists) { %>
+                        <div class="alert alert-info small mb-3">
+                            Please <a href="sign-in.php" class="alert-link">sign in</a> with an active checked-in stay to submit an order.
+                        </div>
+                    <% } else if (checkedInStays.length === 0) { %>
+                        <div class="alert alert-warning small mb-3">
+                            You can browse today&rsquo;s options below. Food ordering unlocks once your booking is <strong>Checked In</strong> by the front desk.
+                        </div>
+                    <% } %>
+
+                    <!-- Compact Breakfast / Lunch / Dinner Tabs -->
+                    <div class="menu-cat-tabs d-flex flex-wrap mb-2" id="modalMenuCategoryTabs" role="tablist">
+                        <button type="button" class="menu-cat-btn active" data-cat="BREAKFAST">Breakfast</button>
+                        <button type="button" class="menu-cat-btn" data-cat="LUNCH">Lunch</button>
+                        <button type="button" class="menu-cat-btn mr-0" data-cat="DINNER">Dinner</button>
+                    </div>
+
+                    <div id="modalMenuList" class="mb-3">
+                        <% menuList.forEach(function (dish) {
+                            const isAvail = Number(dish.is_available) === 1;
+                            const isVeg = Number(dish.is_veg) === 1;
+                        %>
+                            <div class="minimal-dish-row d-flex justify-content-between align-items-start modal-dish-row <%= dish.category !== 'BREAKFAST' ? 'd-none' : '' %>"
+                                data-cat="<%= dish.category %>"
+                                style="<%= !isAvail ? 'opacity: 0.55;' : '' %>">
+                                <div class="pr-3">
+                                    <div>
+                                        <span class="d-inline-block mr-1" title="<%= isVeg ? 'Vegetarian' : 'Non-Vegetarian' %>"
+                                            style="width: 10px; height: 10px; border: 1.5px solid <%= isVeg ? '#1e7e34' : '#bd2130' %>;">
+                                            <span style="display: block; width: 4px; height: 4px; border-radius: 50%; background: <%= isVeg ? '#1e7e34' : '#bd2130' %>; margin: 1.5px auto;"></span>
+                                        </span>
+                                        <strong style="color: #212529; font-size: 0.96rem;"><%= dish.name %></strong>
+                                    </div>
+                                    <% if (dish.description) { %>
+                                        <div class="small text-muted mt-1"><%= dish.description %></div>
+                                    <% } %>
+                                </div>
+                                <div class="text-right text-nowrap pl-2">
+                                    <div class="small font-weight-bold mb-1">Rs. <%= Number(dish.price || 0).toFixed(2) %></div>
+                                    <% if (!isAvail) { %>
+                                        <span class="small text-muted font-italic">Sold Out</span>
+                                    <% } else { %>
+                                        <div class="menu-item-controls" data-item-id="<%= dish.item_id %>">
+                                            <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 add-dish-btn"
+                                                data-item-id="<%= dish.item_id %>">
+                                                <i class="fas fa-plus mr-1"></i>Add
+                                            </button>
+                                        </div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }); %>
+                        <% if (menuList.length === 0) { %>
+                            <p class="small text-muted mb-0 py-3">No dishes are available right now.</p>
+                        <% } %>
+                    </div>
+
+                    <!-- Selected Order Summary -->
+                    <div id="foodCartEmpty" class="small text-muted py-2 border-top">
+                        Select dishes above to build your order.
+                    </div>
+                    <div id="foodCartItemsWrap" class="border-top pt-3" style="display: none;">
+                        <h6 class="small text-uppercase text-muted mb-2" style="letter-spacing: 0.04em;">Selected Items</h6>
+                        <div id="foodCartItemsList" class="mb-2"></div>
+                        <div class="pt-2 mb-3 small">
+                            <div class="d-flex justify-content-between">
+                                <span>Subtotal</span>
+                                <span id="foodCartSubtotal">Rs. 0.00</span>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted">
+                                <span>Tax (<%= Number(settings.taxPct) %>%)</span>
+                                <span id="foodCartTax">Rs. 0.00</span>
+                            </div>
+                            <div class="d-flex justify-content-between font-weight-bold mt-1" style="font-size: 1rem;">
+                                <span>Total</span>
+                                <span id="foodCartTotal">Rs. 0.00</span>
+                            </div>
+                        </div>
+
+                        <% if (isSessionExists && checkedInStays.length > 0) { %>
+                            <div class="form-group mb-2">
+                                <label for="foodOrderBooking" class="small font-weight-bold mb-1">Active Room / Stay</label>
+                                <select class="form-control form-control-sm" id="foodOrderBooking">
+                                    <% checkedInStays.forEach(function (st) { %>
+                                        <option value="<%= st.id %>">
+                                            <%= st.room_number ? ('Room ' + st.room_number + ' — ') : '' %>Booking #<%= st.id %> (<%= st.type %>)
+                                        </option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-sm-6 mb-2">
+                                    <label for="foodOrderService" class="small font-weight-bold mb-1">Service Type</label>
+                                    <select class="form-control form-control-sm" id="foodOrderService">
+                                        <option value="ROOM_SERVICE">Room Service</option>
+                                        <option value="DINE_IN">Dine-In (Restaurant)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-sm-6 mb-2">
+                                    <label for="foodOrderBilling" class="small font-weight-bold mb-1">Payment Option</label>
+                                    <select class="form-control form-control-sm" id="foodOrderBilling">
+                                        <option value="ROOM_BILL">Charge to Room Bill</option>
+                                        <option value="PAY_SEPARATELY">Pay Separately (Cash / QR)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label for="foodOrderNotes" class="small font-weight-bold mb-1">Kitchen Notes (Optional)</label>
+                                <textarea class="form-control form-control-sm" id="foodOrderNotes" rows="2" maxlength="300" placeholder="e.g., less spicy, extra napkins, serve at 7:30 PM"></textarea>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="clearFoodCartBtn">Clear</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-dismiss="modal">Close</button>
+                    <% if (isSessionExists && checkedInStays.length > 0) { %>
+                        <button type="button" class="btn btn-sm btn-dark" id="placeFoodOrderBtn" disabled>Place Order</button>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         window.ROOM_PRICES = {
             deluxe: <%= parseInt(roomPrices.deluxe, 10) %>,
@@ -1705,6 +1903,228 @@
             deluxeDiscountPct: <%= Number(settings.deluxeDiscountPct) %>,
             taxPct: <%= Number(settings.taxPct) %>
         };
+        window.HOTEL_MENU_ITEMS = <%- JSON.stringify(menuList).replace(/</g, '\\u003c') %>;
+    </script>
+    <script>
+        $(function () {
+            const menuMap = new Map((window.HOTEL_MENU_ITEMS || []).map(function (m) { return [Number(m.item_id), m]; }));
+            const taxPct = Number((window.HOTEL_PRICING_CONFIG && window.HOTEL_PRICING_CONFIG.taxPct) || 13);
+            const cart = new Map();
+
+            function roundMoney(n) {
+                return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+            }
+
+            function renderFoodCart() {
+                let totalQty = 0;
+                let subtotal = 0;
+                const listEl = $('#foodCartItemsList').empty();
+
+                cart.forEach(function (qty, itemId) {
+                    const dish = menuMap.get(itemId);
+                    if (!dish || !qty) return;
+                    totalQty += qty;
+                    const lineTotal = roundMoney(Number(dish.price) * qty);
+                    subtotal = roundMoney(subtotal + lineTotal);
+
+                    const row = $('<div>').addClass('d-flex justify-content-between align-items-center py-2 border-bottom');
+                    const left = $('<div>').addClass('pr-2');
+                    left.append($('<div>').addClass('font-weight-bold small').text(dish.name));
+                    left.append($('<div>').addClass('text-muted small').text('Rs. ' + Number(dish.price).toFixed(2) + ' each'));
+
+                    const right = $('<div>').addClass('d-flex align-items-center');
+                    const minusBtn = $('<button type="button">').addClass('btn btn-sm btn-outline-secondary py-0 px-2 cart-dec-btn').attr('data-item-id', itemId).text('−');
+                    const qtySpan = $('<span>').addClass('mx-2 small font-weight-bold').text(qty);
+                    const plusBtn = $('<button type="button">').addClass('btn btn-sm btn-outline-secondary py-0 px-2 cart-inc-btn').attr('data-item-id', itemId).text('+');
+                    const amtSpan = $('<span>').addClass('ml-3 small font-weight-bold text-nowrap').text('Rs. ' + lineTotal.toFixed(2));
+                    right.append(minusBtn, qtySpan, plusBtn, amtSpan);
+                    row.append(left, right);
+                    listEl.append(row);
+                });
+
+                const tax = roundMoney(subtotal * (taxPct / 100));
+                const total = roundMoney(subtotal + tax);
+                $('#foodCartCount').text(totalQty);
+                $('#foodCartSubtotal').text('Rs. ' + subtotal.toFixed(2));
+                $('#foodCartTax').text('Rs. ' + tax.toFixed(2));
+                $('#foodCartTotal').text('Rs. ' + total.toFixed(2));
+
+                if (totalQty === 0) {
+                    $('#foodCartEmpty').show();
+                    $('#foodCartItemsWrap').hide();
+                    $('#placeFoodOrderBtn').prop('disabled', true);
+                } else {
+                    $('#foodCartEmpty').hide();
+                    $('#foodCartItemsWrap').show();
+                    $('#placeFoodOrderBtn').prop('disabled', false);
+                }
+
+                // Sync menu card controls
+                $('.menu-item-controls').each(function () {
+                    const wrap = $(this).empty();
+                    const id = Number(wrap.attr('data-item-id'));
+                    const qty = cart.get(id) || 0;
+                    if (qty === 0) {
+                        wrap.append(
+                            $('<button type="button">').addClass('btn btn-sm btn-outline-dark py-0 px-2 add-dish-btn').attr('data-item-id', id)
+                                .append($('<i>').addClass('fas fa-plus mr-1'), 'Add')
+                        );
+                    } else {
+                        wrap.append(
+                            $('<div class="btn-group btn-group-sm" role="group">').append(
+                                $('<button type="button">').addClass('btn btn-outline-dark py-0 px-2 cart-dec-btn').attr('data-item-id', id).text('−'),
+                                $('<button type="button" disabled>').addClass('btn btn-dark py-0 px-2').text(qty),
+                                $('<button type="button">').addClass('btn btn-outline-dark py-0 px-2 cart-inc-btn').attr('data-item-id', id).text('+')
+                            )
+                        );
+                    }
+                });
+            }
+
+            function filterModalCategory(cat) {
+                $('.menu-cat-btn').removeClass('active');
+                $('.menu-cat-btn[data-cat="' + cat + '"]').addClass('active');
+                $('.modal-dish-row').each(function () {
+                    const match = $(this).attr('data-cat') === cat;
+                    $(this).toggleClass('d-none', !match).toggleClass('d-flex', match);
+                });
+            }
+
+            $(document).on('click', '.menu-cat-btn', function () {
+                filterModalCategory($(this).attr('data-cat'));
+            });
+
+            $(document).on('click', '.add-dish-btn, .cart-inc-btn', function () {
+                const id = Number($(this).attr('data-item-id'));
+                const cur = cart.get(id) || 0;
+                if (cur < 20) {
+                    cart.set(id, cur + 1);
+                    renderFoodCart();
+                }
+            });
+
+            $(document).on('click', '.cart-dec-btn', function () {
+                const id = Number($(this).attr('data-item-id'));
+                const cur = cart.get(id) || 0;
+                if (cur <= 1) cart.delete(id);
+                else cart.set(id, cur - 1);
+                renderFoodCart();
+            });
+
+            function openFoodOrderModal(bookingId) {
+                $('#foodCartAlert').empty();
+                if (bookingId && $('#foodOrderBooking').length) {
+                    $('#foodOrderBooking').val(String(bookingId));
+                }
+                filterModalCategory('BREAKFAST');
+                renderFoodCart();
+                $('#foodCartModal').modal('show');
+            }
+
+            $(document).on('click', '#openFoodCartBtn', function () {
+                openFoodOrderModal(null);
+            });
+
+            $(document).on('click', '.open-food-order-for-booking', function () {
+                openFoodOrderModal($(this).attr('data-booking-id'));
+            });
+
+            $('#clearFoodCartBtn').on('click', function () {
+                cart.clear();
+                $('#foodCartAlert').empty();
+                renderFoodCart();
+            });
+
+            function showCartAlert(msg, type) {
+                $('#foodCartAlert').empty().append(
+                    $('<div>').addClass('alert alert-' + type + ' small mb-2').text(msg)
+                );
+            }
+
+            $('#placeFoodOrderBtn').on('click', function () {
+                const btn = $(this).prop('disabled', true);
+                const items = [];
+                cart.forEach(function (qty, itemId) {
+                    if (qty > 0) items.push({ item_id: itemId, quantity: qty });
+                });
+                if (items.length === 0) {
+                    showCartAlert('Add at least one dish first.', 'warning');
+                    btn.prop('disabled', false);
+                    return;
+                }
+                $.ajax({
+                    url: 'app/place_food_order.php',
+                    type: 'post',
+                    data: {
+                        bookingId: $('#foodOrderBooking').val(),
+                        serviceType: $('#foodOrderService').val(),
+                        billingMode: $('#foodOrderBilling').val(),
+                        notes: $('#foodOrderNotes').val(),
+                        itemsJson: JSON.stringify(items)
+                    }
+                }).done(function (res) {
+                    if (res && res.ok) {
+                        cart.clear();
+                        $('#foodOrderNotes').val('');
+                        renderFoodCart();
+                        showCartAlert('Order #' + res.order.order_id + ' sent to the kitchen! Reloading your orders...', 'success');
+                        setTimeout(function () {
+                            window.location.assign('index.php?foodOrder=' + res.order.order_id + '#my-reservations-div');
+                        }, 1300);
+                    } else {
+                        showCartAlert((res && res.error) || 'Could not place order.', 'danger');
+                        btn.prop('disabled', false);
+                    }
+                }).fail(function (xhr) {
+                    const msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Could not place food order. Please try again.';
+                    showCartAlert(msg, 'danger');
+                    btn.prop('disabled', false);
+                });
+            });
+
+            $(document).on('click', '.cancel-food-order-btn', function () {
+                const btn = $(this);
+                const orderId = btn.attr('data-order-id');
+                if (btn.attr('data-confirmed') !== '1') {
+                    const origText = btn.text();
+                    btn.attr('data-confirmed', '1').text('Confirm Cancel');
+                    setTimeout(function () {
+                        if (btn.attr('data-confirmed') === '1') {
+                            btn.attr('data-confirmed', '0').text(origText);
+                        }
+                    }, 4000);
+                    return;
+                }
+                btn.prop('disabled', true);
+                const showMyOrdersAlert = function (msg, type) {
+                    const box = $('#myReservationsAlert');
+                    if (box.length) {
+                        box.empty().append(
+                            $('<div>').addClass('alert alert-' + type + ' alert-dismissible fade show small mb-2').text(msg)
+                                .append('<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>')
+                        );
+                    }
+                };
+                $.ajax({
+                    url: 'app/cancel_food_order.php',
+                    type: 'post',
+                    data: { orderId: orderId }
+                }).done(function (res) {
+                    if (res && res.ok) {
+                        showMyOrdersAlert('Food order #' + orderId + ' cancelled.', 'success');
+                        setTimeout(function () {
+                            window.location.assign('index.php?foodCancelled=' + orderId + '#my-reservations-div');
+                        }, 900);
+                    } else {
+                        btn.prop('disabled', false).attr('data-confirmed', '0').text('Cancel');
+                        showMyOrdersAlert((res && res.error) || 'Could not cancel order.', 'danger');
+                    }
+                }).fail(function (xhr) {
+                    btn.prop('disabled', false).attr('data-confirmed', '0').text('Cancel');
+                    showMyOrdersAlert((xhr.responseJSON && xhr.responseJSON.error) || 'Could not cancel order.', 'danger');
+                });
+            });
+        });
     </script>
     <script src="js/multiStepsRsvn.js"></script>
 </body>

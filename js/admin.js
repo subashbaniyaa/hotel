@@ -307,6 +307,8 @@ $(document).ready(function () {
   $('#customerTable').DataTable();
   $('#roomsTable').DataTable({ pageLength: 10 });
   $('#paymentsTable').DataTable({ order: [[0, 'desc']] });
+  $('#foodOrdersTable').DataTable({ order: [[0, 'desc']] });
+  $('#menuItemsTable').DataTable({ pageLength: 10 });
   $('#reviewsTable').DataTable();
   $('#emailsTable').DataTable();
 
@@ -922,6 +924,179 @@ $(document).ready(function () {
       btn.prop('disabled', false);
       $('#emailsTableContainer').find('.alert').remove();
       $('#emailsTableContainer').prepend(makeAlertHtml('Network error. Could not dispatch reminders.', 'danger'));
+    });
+  });
+
+  // ---- RESTAURANT: Helper ----
+  function appendRestaurantAlert (msg, type) {
+    $('#restaurantAlert').empty().prepend(makeAlertHtml(msg, type));
+  }
+
+  // ---- RESTAURANT: Update Order Status / Payment ----
+  $(document).on('click', '.update-food-order-btn', function () {
+    let btn = $(this);
+    let orderId = btn.attr('data-order-id');
+    let nextStatus = btn.attr('data-status') || '';
+    let nextPayment = btn.attr('data-payment-status') || '';
+    if (nextStatus === 'CANCELLED' && btn.attr('data-confirmed') !== '1') {
+      btn.attr('data-confirmed', '1').text('Confirm Cancel');
+      setTimeout(function () {
+        btn.attr('data-confirmed', '0').text('Cancel');
+      }, 4000);
+      return;
+    }
+    btn.prop('disabled', true);
+    let payload = { orderId: orderId };
+    if (nextStatus) payload.status = nextStatus;
+    if (nextPayment) payload.paymentStatus = nextPayment;
+    $.ajax({
+      url: 'app/admin/update_food_order.php',
+      type: 'post',
+      data: payload
+    }).done(function (res) {
+      if (res && res.ok) {
+        appendRestaurantAlert(res.message || ('Order #' + orderId + ' updated.'), 'success');
+        setTimeout(location.reload.bind(location), 1400);
+      } else {
+        appendRestaurantAlert((res && res.error) || 'Could not update order.', 'danger');
+        btn.prop('disabled', false);
+      }
+    }).fail(function (xhr) {
+      btn.prop('disabled', false);
+      let msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Network error while updating order.';
+      appendRestaurantAlert(msg, 'danger');
+    });
+  });
+
+  // ---- RESTAURANT: Add / Edit Menu Item ----
+  $('#addMenuItemBtn').on('click', function () {
+    $('#menuItemAlert').empty();
+    $('#menuItemModalTitle').html('<i class="fas fa-utensils mr-2"></i>Add Menu Item');
+    $('#menuItemId').val('0');
+    $('#menuItemName').val('');
+    $('#menuItemCategory').val('BREAKFAST');
+    $('#menuItemDescription').val('');
+    $('#menuItemPrice').val('');
+    $('#menuItemIsVeg').val('1');
+    $('#menuItemIsAvailable').val('1');
+    $('#saveMenuItemBtn').prop('disabled', false);
+    $('#menuItemModal').modal('show');
+  });
+
+  $(document).on('click', '.edit-menu-item-btn', function () {
+    let btn = $(this);
+    $('#menuItemAlert').empty();
+    $('#menuItemModalTitle').html('<i class="fas fa-edit mr-2"></i>Edit Menu Item');
+    $('#menuItemId').val(btn.attr('data-item-id') || '0');
+    $('#menuItemName').val(btn.attr('data-name') || '');
+    $('#menuItemCategory').val(btn.attr('data-category') || 'BREAKFAST');
+    $('#menuItemDescription').val(btn.attr('data-description') || '');
+    $('#menuItemPrice').val(btn.attr('data-price') || '0.00');
+    $('#menuItemIsVeg').val(btn.attr('data-is-veg') === '1' ? '1' : '0');
+    $('#menuItemIsAvailable').val(btn.attr('data-is-available') === '0' ? '0' : '1');
+    $('#saveMenuItemBtn').prop('disabled', false);
+    $('#menuItemModal').modal('show');
+  });
+
+  $('#saveMenuItemBtn').on('click', function () {
+    let btn = $(this);
+    let name = $('#menuItemName').val().trim();
+    let price = parseFloat($('#menuItemPrice').val());
+    if (name.length < 2) {
+      $('#menuItemAlert').html(makeAlertHtml('Dish name must be at least 2 characters.', 'warning'));
+      return;
+    }
+    if (isNaN(price) || price < 0 || price > 100000) {
+      $('#menuItemAlert').html(makeAlertHtml('Enter a valid price between Rs. 0 and Rs. 100,000.', 'warning'));
+      return;
+    }
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/save_menu_item.php',
+      type: 'post',
+      data: {
+        itemId: $('#menuItemId').val(),
+        name: name,
+        category: $('#menuItemCategory').val(),
+        description: $('#menuItemDescription').val().trim(),
+        price: price,
+        isVeg: $('#menuItemIsVeg').val(),
+        isAvailable: $('#menuItemIsAvailable').val()
+      }
+    }).done(function (response) {
+      if (String(response).indexOf('alert-success') !== -1) {
+        $('#menuItemModal').modal('hide');
+        $('#restaurantAlert').empty().prepend(response);
+        setTimeout(location.reload.bind(location), 1400);
+      } else {
+        $('#menuItemAlert').html(response);
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#menuItemAlert').html(makeAlertHtml('Network error while saving dish.', 'danger'));
+    });
+  });
+
+  // ---- RESTAURANT: Toggle Availability ----
+  $(document).on('click', '.toggle-menu-avail-btn', function () {
+    let btn = $(this);
+    let itemId = btn.attr('data-item-id');
+    let nextAvailable = btn.attr('data-next-available');
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/toggle_menu_item.php',
+      type: 'post',
+      data: { itemId: itemId, isAvailable: nextAvailable }
+    }).done(function (res) {
+      if (res && res.ok) {
+        let nowAvail = Number(res.item.is_available) === 1;
+        btn.attr('data-next-available', nowAvail ? '0' : '1')
+          .toggleClass('btn-outline-success', nowAvail)
+          .toggleClass('btn-outline-secondary', !nowAvail)
+          .text(nowAvail ? 'Available' : 'Sold Out')
+          .prop('disabled', false);
+        appendRestaurantAlert('Dish availability updated.', 'success');
+      } else {
+        appendRestaurantAlert((res && res.error) || 'Could not update availability.', 'danger');
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      appendRestaurantAlert('Network error while updating availability.', 'danger');
+    });
+  });
+
+  // ---- RESTAURANT: Delete Menu Item ----
+  $(document).on('click', '.delete-menu-item-btn', function () {
+    $('#deleteMenuItemConfirmBtn').prop('disabled', false);
+    $('#deleteMenuItemId').val($(this).attr('data-item-id') || '');
+    $('#deleteMenuItemName').text($(this).attr('data-name') || '');
+    $('#deleteMenuItemModal').modal('show');
+  });
+
+  $('#deleteMenuItemConfirmBtn').on('click', function () {
+    let btn = $(this);
+    let itemId = $('#deleteMenuItemId').val();
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/delete_menu_item.php',
+      type: 'post',
+      data: { itemId: itemId }
+    }).done(function (res) {
+      $('#deleteMenuItemModal').modal('hide');
+      if (res && res.ok) {
+        appendRestaurantAlert('Menu item deleted. This page will reload.', 'success');
+        setTimeout(location.reload.bind(location), 1200);
+      } else {
+        appendRestaurantAlert((res && res.error) || 'Could not delete menu item.', 'danger');
+        btn.prop('disabled', false);
+      }
+    }).fail(function (xhr) {
+      btn.prop('disabled', false);
+      $('#deleteMenuItemModal').modal('hide');
+      let msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Network error while deleting menu item.';
+      appendRestaurantAlert(msg, 'danger');
     });
   });
 });

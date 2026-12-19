@@ -261,12 +261,14 @@ app.get(['/', '/index.php'], async (req, res, next) => {
       }
     }
 
-    const [roomPrices, roomInventory, settings, allReviews, customerEmails] = await Promise.all([
+    const [roomPrices, roomInventory, settings, allReviews, customerEmails, menuItems, customerFoodOrders] = await Promise.all([
       store.getRoomPrices(),
       store.getRoomInventory(),
       store.getSettings(),
       store.getAllReviews(),
-      customer ? store.getEmailLogsByCid(customer.cid) : Promise.resolve([])
+      customer ? store.getEmailLogsByCid(customer.cid) : Promise.resolve([]),
+      store.getMenuItems(),
+      customer ? store.getFoodOrdersByCid(customer.cid) : Promise.resolve([])
     ]);
 
     const reviewByBookingId = new Map(allReviews.map((rv) => [rv.booking_id, rv]));
@@ -286,6 +288,8 @@ app.get(['/', '/index.php'], async (req, res, next) => {
       reviews: allReviews,
       reviewByBookingId,
       customerEmails,
+      menuItems,
+      customerFoodOrders,
       smtpConfigured: mailer.isSmtpConfigured(),
       minStartDate: dateToday(0),
       minEndDate: dateToday(1),
@@ -306,7 +310,7 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
     await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
     await dispatchUpcomingReminders().catch((e) => console.warn('Reminder check error:', e.message));
 
-    const [allBookings, allCustomer, roomPrices, roomInventory, settings, allReviews, allEmailLogs, allRooms, allPayments] = await Promise.all([
+    const [allBookings, allCustomer, roomPrices, roomInventory, settings, allReviews, allEmailLogs, allRooms, allPayments, menuItems, allFoodOrders] = await Promise.all([
       store.getAllBookings(),
       store.getAllCustomers(),
       store.getRoomPrices(),
@@ -315,7 +319,9 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       store.getAllReviews(),
       store.getAllEmailLogs(),
       store.getRooms(),
-      store.getAllPayments()
+      store.getAllPayments(),
+      store.getMenuItems(),
+      store.getAllFoodOrders()
     ]);
 
     const customerMap = new Map(allCustomer.map((c) => [c.cid, c]));
@@ -364,6 +370,20 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       else if (hk === 'MAINTENANCE') maintenanceRoomsCount++;
     }
 
+    let pendingFoodOrders = 0;
+    let restaurantRevenueToday = 0;
+    let totalRestaurantRevenue = 0;
+    for (const fo of allFoodOrders) {
+      const fSt = String(fo.status || '').toUpperCase();
+      if (fSt === 'PENDING' || fSt === 'PREPARING') pendingFoodOrders++;
+      if (fSt !== 'CANCELLED') {
+        totalRestaurantRevenue = round2(totalRestaurantRevenue + Number(fo.total_amount || 0));
+        if (fo.created_at && localDateFromIso(fo.created_at) === today) {
+          restaurantRevenueToday = round2(restaurantRevenueToday + Number(fo.total_amount || 0));
+        }
+      }
+    }
+
     res.render('admin', {
       csrfToken: req.session.csrf_token,
       isSessionExists: true,
@@ -396,6 +416,11 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       allReviews,
       allEmailLogs,
       allPayments,
+      menuItems,
+      allFoodOrders,
+      pendingFoodOrders,
+      restaurantRevenueToday,
+      totalRestaurantRevenue,
       smtpConfigured: mailer.isSmtpConfigured(),
       effectiveStatus,
       diffDays,
@@ -1703,9 +1728,286 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
         b.timestamp || ''
       ].map(toCsvCell).join(','));
     }
+    if (exportType === 'food_orders') {
+      const orders = await store.getAllFoodOrders();
+      const lines = [
+        ['Order ID', 'Booking ID', 'Room #', 'Guest', 'Service', 'Billing Mode', 'Order Status', 'Payment Status', 'Posted To Room', 'Items', 'Subtotal', 'Tax', 'Total', 'Notes', 'Ordered At'].map(toCsvCell).join(',')
+      ];
+      for (const fo of orders) {
+        const itemsText = (fo.items || []).map((it) => `${it.quantity}x ${it.item_name}`).join('; ');
+        lines.push([
+          fo.order_id,
+          fo.booking_id || '',
+          fo.room_number || '',
+          fo.guest_name || '',
+          fo.service_type,
+          fo.billing_mode,
+          fo.status,
+          fo.payment_status,
+          fo.posted_to_room ? 'YES' : 'NO',
+          itemsText,
+          Number(fo.subtotal || 0).toFixed(2),
+          Number(fo.tax_amount || 0).toFixed(2),
+          Number(fo.total_amount || 0).toFixed(2),
+          fo.notes || '',
+          fo.created_at || ''
+        ].map(toCsvCell).join(','));
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="hotel-heritage-food-orders.csv"');
+      return res.send(lines.join('\r\n'));
+    }
+
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="hotel-heritage-reservations.csv"');
     return res.send(lines.join('\r\n'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------- Restaurant & Room-Service Routes ----------
+
+app.get('/app/menu.php', async (req, res, next) => {
+  try {
+    const [items, settings] = await Promise.all([
+      store.getMenuItems(),
+      store.getSettings()
+    ]);
+    return res.json({ ok: true, items, taxPct: Number(settings.taxPct ?? 13) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/place_food_order.php', requirePostCsrf, async (req, res, next) => {
+  try {
+    const customer = req.session.authenticated ? await getSessionCustomer(req.session) : null;
+    if (!customer) {
+      return res.status(401).json({ ok: false, error: 'Please sign in to place a food order.' });
+    }
+
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const serviceType = String(req.body.serviceType || 'ROOM_SERVICE').toUpperCase().trim();
+    const billingMode = String(req.body.billingMode || 'ROOM_BILL').toUpperCase().trim();
+    const notes = String(req.body.notes || '').trim().slice(0, 300);
+    const itemsRaw = String(req.body.itemsJson || '');
+
+    if (!['ROOM_SERVICE', 'DINE_IN'].includes(serviceType)) {
+      return res.status(400).json({ ok: false, error: 'Choose Room Service or Dine-In.' });
+    }
+    if (!['ROOM_BILL', 'PAY_SEPARATELY'].includes(billingMode)) {
+      return res.status(400).json({ ok: false, error: 'Choose a valid billing option.' });
+    }
+    if (bookingId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Select your active checked-in room stay.' });
+    }
+
+    const booking = await store.getBookingById(bookingId);
+    if (!booking || booking.cid !== customer.cid) {
+      return res.status(403).json({ ok: false, error: 'You can only place orders for your own booking.' });
+    }
+    if (String(booking.status || '').toUpperCase() !== 'CHECKED_IN') {
+      return res.status(400).json({ ok: false, error: 'Food ordering is available once you are checked in.' });
+    }
+
+    let parsedItems;
+    try {
+      parsedItems = JSON.parse(itemsRaw);
+    } catch {
+      return res.status(400).json({ ok: false, error: 'Invalid order cart data.' });
+    }
+    if (!Array.isArray(parsedItems) || parsedItems.length === 0 || parsedItems.length > 30) {
+      return res.status(400).json({ ok: false, error: 'Add at least 1 dish to your order (max 30 items).' });
+    }
+
+    const [menuItems, settings] = await Promise.all([
+      store.getMenuItems(),
+      store.getSettings()
+    ]);
+    const menuMap = new Map(menuItems.map((m) => [m.item_id, m]));
+    const consolidatedQty = new Map();
+
+    for (const entry of parsedItems) {
+      const mid = parseInt(entry && entry.item_id, 10) || 0;
+      const qty = parseInt(entry && entry.quantity, 10) || 0;
+      if (mid <= 0 || qty < 1 || qty > 20) {
+        return res.status(400).json({ ok: false, error: 'Each dish quantity must be between 1 and 20.' });
+      }
+      const nextQty = (consolidatedQty.get(mid) || 0) + qty;
+      if (nextQty > 20) {
+        return res.status(400).json({ ok: false, error: 'Maximum 20 portions per dish in a single order.' });
+      }
+      consolidatedQty.set(mid, nextQty);
+    }
+
+    const orderItems = [];
+    let subtotal = 0;
+    for (const [mid, qty] of consolidatedQty.entries()) {
+      const dish = menuMap.get(mid);
+      if (!dish) {
+        return res.status(400).json({ ok: false, error: 'One or more selected dishes no longer exist.' });
+      }
+      if (!dish.is_available) {
+        return res.status(400).json({ ok: false, error: `"${dish.name}" is currently sold out.` });
+      }
+      const unitPrice = round2(Number(dish.price));
+      const lineTotal = round2(unitPrice * qty);
+      subtotal = round2(subtotal + lineTotal);
+      orderItems.push({
+        item_id: dish.item_id,
+        item_name: dish.name,
+        unit_price: unitPrice,
+        quantity: qty,
+        line_total: lineTotal
+      });
+    }
+
+    const taxPct = Number(settings.taxPct ?? 13);
+    const taxAmount = round2(subtotal * (taxPct / 100));
+    const totalAmount = round2(subtotal + taxAmount);
+
+    const order = await store.createFoodOrder({
+      booking_id: booking.id,
+      cid: customer.cid,
+      room_number: booking.room_number || '',
+      service_type: serviceType,
+      billing_mode: billingMode,
+      subtotal,
+      tax_amount: taxAmount,
+      total_amount: totalAmount,
+      notes,
+      items: orderItems
+    });
+
+    // Log in-app notification for guest receipt visibility
+    const itemsSummary = orderItems.map((i) => `${i.quantity}x ${i.item_name}`).join(', ');
+    await store.createEmailLog({
+      booking_id: booking.id,
+      cid: customer.cid,
+      recipient_email: customer.email,
+      event_type: 'FOOD_ORDER_PLACED',
+      subject: `Food Order #${order.order_id} Received (${booking.room_number ? 'Room ' + booking.room_number : 'Hotel Heritage'})`,
+      body: `Order #${order.order_id} (${serviceType.replace('_', ' ')})\nItems: ${itemsSummary}\nSubtotal: Rs. ${subtotal.toFixed(2)}\nTax (${taxPct}%): Rs. ${taxAmount.toFixed(2)}\nTotal: Rs. ${totalAmount.toFixed(2)}\nBilling: ${billingMode === 'ROOM_BILL' ? 'Added to Room Bill when served' : 'Pay Separately (Cash/QR)'}`,
+      delivery_mode: 'in_app',
+      status: 'LOGGED'
+    });
+
+    return res.json({ ok: true, order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/cancel_food_order.php', requirePostCsrf, async (req, res, next) => {
+  try {
+    const customer = req.session.authenticated ? await getSessionCustomer(req.session) : null;
+    if (!customer) {
+      return res.status(401).json({ ok: false, error: 'Please sign in first.' });
+    }
+    const orderId = parseInt(req.body.orderId, 10) || 0;
+    if (orderId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Invalid order ID.' });
+    }
+    const result = await store.cancelCustomerFoodOrder(orderId, customer.cid);
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    return res.json({ ok: true, order: result.order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/save_menu_item.php', requireAdmin, async (req, res, next) => {
+  try {
+    const itemId = parseInt(req.body.itemId, 10) || 0;
+    const name = String(req.body.name || '').trim();
+    const category = String(req.body.category || '').toUpperCase().trim();
+    const description = String(req.body.description || '').trim();
+    const price = Number(req.body.price);
+    const isVeg = req.body.isVeg === '1' || req.body.isVeg === 'true' ? 1 : 0;
+    const isAvailable = req.body.isAvailable === '0' || req.body.isAvailable === 'false' ? 0 : 1;
+
+    if (name.length < 2 || name.length > 100) {
+      return res.send(displayAlertV1('Dish name must be between 2 and 100 characters.', 'danger'));
+    }
+    if (!['BREAKFAST', 'LUNCH', 'DINNER', 'DRINKS'].includes(category)) {
+      return res.send(displayAlertV1('Select a valid menu category.', 'danger'));
+    }
+    if (!Number.isFinite(price) || price < 0 || price > 100000) {
+      return res.send(displayAlertV1('Enter a valid price between Rs. 0 and Rs. 100,000.', 'danger'));
+    }
+
+    const saved = await store.saveMenuItem({
+      item_id: itemId > 0 ? itemId : null,
+      name,
+      category,
+      description,
+      price,
+      is_veg: isVeg,
+      is_available: isAvailable
+    });
+
+    return res.send(displayAlertV1(
+      `Dish <b>${escapeHtml(saved.name)}</b> saved successfully. This page will reload.`,
+      'success'
+    ));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/toggle_menu_item.php', requireAdmin, async (req, res, next) => {
+  try {
+    const itemId = parseInt(req.body.itemId, 10) || 0;
+    const isAvailable = req.body.isAvailable === '1' || req.body.isAvailable === 'true' ? 1 : 0;
+    if (itemId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Invalid menu item.' });
+    }
+    const updated = await store.toggleMenuItemAvailability(itemId, isAvailable);
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'Menu item not found.' });
+    }
+    return res.json({ ok: true, item: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/delete_menu_item.php', requireAdmin, async (req, res, next) => {
+  try {
+    const itemId = parseInt(req.body.itemId, 10) || 0;
+    if (itemId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Invalid menu item.' });
+    }
+    const ok = await store.deleteMenuItem(itemId);
+    if (!ok) {
+      return res.status(404).json({ ok: false, error: 'Menu item not found.' });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/update_food_order.php', requireAdmin, async (req, res, next) => {
+  try {
+    const orderId = parseInt(req.body.orderId, 10) || 0;
+    const status = req.body.status ? String(req.body.status).toUpperCase().trim() : null;
+    const paymentStatus = req.body.paymentStatus ? String(req.body.paymentStatus).toUpperCase().trim() : null;
+
+    if (orderId <= 0 || (!status && !paymentStatus)) {
+      return res.status(400).json({ ok: false, error: 'Invalid order update request.' });
+    }
+    const result = await store.updateFoodOrderStatus(orderId, { status, payment_status: paymentStatus });
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    const msg = result.postedAmount > 0
+      ? `Order #${orderId} served and Rs. ${result.postedAmount.toFixed(2)} added to Room ${result.order.room_number || '#' + result.order.booking_id} bill.`
+      : `Order #${orderId} updated.`;
+    return res.json({ ok: true, message: msg, postedAmount: result.postedAmount || 0, order: result.order });
   } catch (err) {
     next(err);
   }

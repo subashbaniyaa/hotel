@@ -241,3 +241,49 @@ table.dataTable thead th.text-hide::after {
     text-decoration: none;
 }
 
+/* Minimal editorial home sections (Restaurant menu underline tabs & clean dish rows) */
+.menu-cat-tabs {
+    border-bottom: 1px solid #e9ecef;
+}
+.menu-cat-btn {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: #6c757d;
+    font-size: 0.92rem;
+    font-weight: 400;
+    padding: 0.5rem 0.15rem;
+    margin-right: 1.5rem;
+    margin-bottom: -1px;
+    border-radius: 0;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+.menu-cat-btn:hover {
+    color: #212529;
+}
+.menu-cat-btn:focus {
+    outline: none;
+    box-shadow: none;
+}
+.menu-cat-btn.active {
+    color: #212529;
+    font-weight: 600;
+    border-bottom-color: #212529;
+}
+.minimal-dish-row {
+    border-bottom: 1px solid #edf0f2;
+    padding: 1rem 0;
+    transition: background-color 0.15s ease;
+}
+.minimal-section-head {
+    border-bottom: 1px solid #e9ecef;
+    padding-bottom: 0.85rem;
+}
+.minimal-band {
+    border-top: 1px solid #e9ecef;
+    border-bottom: 1px solid #e9ecef;
+}
+.minimal-band-top {
+    border-top: 1px solid #e9ecef;
+}

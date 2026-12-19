@@ -762,6 +762,11 @@ const oracleStore = {
           { id: Number(bookingId), newRoomId: Number(newRoom.ROOM_ID), notes: mergedNotes },
           { autoCommit: false }
         );
+        await conn.execute(
+          `UPDATE food_orders SET room_number = :newRoomNumber WHERE booking_id = :id AND UPPER(status) IN ('PENDING', 'PREPARING')`,
+          { id: Number(bookingId), newRoomNumber: String(newRoom.ROOM_NUMBER) },
+          { autoCommit: false }
+        );
 
         await conn.commit();
         const updated = await this.getBookingById(bookingId);
@@ -1285,6 +1290,402 @@ const oracleStore = {
       }
       const res = await conn.execute(sql, binds);
       return Number(res.rows[0].CNT || 0) > 0;
+    });
+  },
+
+  async getMenuItems () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT item_id, name, category, description, price, is_veg, is_available, created_at
+         FROM menu_items
+         ORDER BY CASE category WHEN 'BREAKFAST' THEN 1 WHEN 'LUNCH' THEN 2 WHEN 'DINNER' THEN 3 WHEN 'DRINKS' THEN 4 ELSE 5 END, item_id ASC`
+      );
+      return res.rows.map((r) => ({
+        item_id: Number(r.ITEM_ID),
+        name: r.NAME,
+        category: String(r.CATEGORY || '').toUpperCase(),
+        description: r.DESCRIPTION || '',
+        price: round2(Number(r.PRICE || 0)),
+        is_veg: Number(r.IS_VEG || 0) ? 1 : 0,
+        is_available: Number(r.IS_AVAILABLE || 0) ? 1 : 0,
+        created_at: r.CREATED_AT instanceof Date ? r.CREATED_AT.toISOString() : String(r.CREATED_AT || '')
+      }));
+    });
+  },
+
+  async getMenuItemById (itemId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT item_id, name, category, description, price, is_veg, is_available, created_at
+         FROM menu_items WHERE item_id = :id`,
+        { id: Number(itemId) }
+      );
+      const r = res.rows[0];
+      if (!r) return null;
+      return {
+        item_id: Number(r.ITEM_ID),
+        name: r.NAME,
+        category: String(r.CATEGORY || '').toUpperCase(),
+        description: r.DESCRIPTION || '',
+        price: round2(Number(r.PRICE || 0)),
+        is_veg: Number(r.IS_VEG || 0) ? 1 : 0,
+        is_available: Number(r.IS_AVAILABLE || 0) ? 1 : 0,
+        created_at: r.CREATED_AT instanceof Date ? r.CREATED_AT.toISOString() : String(r.CREATED_AT || '')
+      };
+    });
+  },
+
+  async saveMenuItem ({ item_id = null, name, category, description = '', price, is_veg = 1, is_available = 1 }) {
+    const cleanName = truncateUtf8Bytes(String(name || '').trim(), 100);
+    const cleanCat = String(category || 'BREAKFAST').toUpperCase().trim();
+    const cleanDesc = truncateUtf8Bytes(String(description || '').trim(), 250);
+    const cleanPrice = round2(Number(price));
+    const vegFlag = Number(is_veg) ? 1 : 0;
+    const availFlag = Number(is_available) ? 1 : 0;
+
+    return withConnection(async (conn) => {
+      if (item_id && Number(item_id) > 0) {
+        const upd = await conn.execute(
+          `UPDATE menu_items
+           SET name = :name, category = :category, description = :description,
+               price = :price, is_veg = :isVeg, is_available = :isAvail
+           WHERE item_id = :id`,
+          { name: cleanName, category: cleanCat, description: cleanDesc, price: cleanPrice, isVeg: vegFlag, isAvail: availFlag, id: Number(item_id) }
+        );
+        if ((upd.rowsAffected || 0) > 0) {
+          return this.getMenuItemById(item_id);
+        }
+      }
+      const res = await conn.execute(
+        `INSERT INTO menu_items (name, category, description, price, is_veg, is_available)
+         VALUES (:name, :category, :description, :price, :isVeg, :isAvail)
+         RETURNING item_id INTO :outId`,
+        {
+          name: cleanName,
+          category: cleanCat,
+          description: cleanDesc,
+          price: cleanPrice,
+          isVeg: vegFlag,
+          isAvail: availFlag,
+          outId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+        }
+      );
+      return {
+        item_id: Number(res.outBinds.outId[0]),
+        name: cleanName,
+        category: cleanCat,
+        description: cleanDesc,
+        price: cleanPrice,
+        is_veg: vegFlag,
+        is_available: availFlag,
+        created_at: new Date().toISOString()
+      };
+    });
+  },
+
+  async toggleMenuItemAvailability (itemId, isAvailable) {
+    const availFlag = Number(isAvailable) ? 1 : 0;
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `UPDATE menu_items SET is_available = :isAvail WHERE item_id = :id`,
+        { isAvail: availFlag, id: Number(itemId) }
+      );
+      if ((res.rowsAffected || 0) === 0) return null;
+      return this.getMenuItemById(itemId);
+    });
+  },
+
+  async deleteMenuItem (itemId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute('DELETE FROM menu_items WHERE item_id = :id', { id: Number(itemId) });
+      return (res.rowsAffected || 0) > 0;
+    });
+  },
+
+  async _attachFoodOrderItems (conn, orders) {
+    if (!orders || orders.length === 0) return orders;
+    const itemRes = await conn.execute(
+      `SELECT order_item_id, order_id, item_id, item_name, unit_price, quantity, line_total
+       FROM food_order_items
+       ORDER BY order_item_id ASC`
+    );
+    const byOrder = new Map();
+    for (const r of itemRes.rows) {
+      const oid = Number(r.ORDER_ID);
+      if (!byOrder.has(oid)) byOrder.set(oid, []);
+      byOrder.get(oid).push({
+        order_item_id: Number(r.ORDER_ITEM_ID),
+        order_id: oid,
+        item_id: r.ITEM_ID != null ? Number(r.ITEM_ID) : null,
+        item_name: r.ITEM_NAME,
+        unit_price: round2(Number(r.UNIT_PRICE || 0)),
+        quantity: Number(r.QUANTITY || 0),
+        line_total: round2(Number(r.LINE_TOTAL || 0))
+      });
+    }
+    return orders.map((fo) => ({ ...fo, items: byOrder.get(fo.order_id) || [] }));
+  },
+
+  async getAllFoodOrders () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT fo.order_id, fo.booking_id, fo.cid, fo.room_number, fo.service_type, fo.billing_mode,
+                fo.payment_status, fo.posted_to_room, fo.status, fo.subtotal, fo.tax_amount, fo.total_amount,
+                fo.notes, fo.created_at, fo.updated_at,
+                c.fullname AS guest_name, c.email AS guest_email
+         FROM food_orders fo
+         LEFT JOIN customer c ON c.cid = fo.cid
+         ORDER BY fo.order_id DESC`
+      );
+      const orders = res.rows.map((r) => ({
+        order_id: Number(r.ORDER_ID),
+        booking_id: r.BOOKING_ID != null ? Number(r.BOOKING_ID) : null,
+        cid: r.CID != null ? Number(r.CID) : null,
+        guest_name: r.GUEST_NAME || 'Guest',
+        guest_email: r.GUEST_EMAIL || '',
+        room_number: r.ROOM_NUMBER || '',
+        service_type: String(r.SERVICE_TYPE || 'ROOM_SERVICE').toUpperCase(),
+        billing_mode: String(r.BILLING_MODE || 'ROOM_BILL').toUpperCase(),
+        payment_status: String(r.PAYMENT_STATUS || 'UNPAID').toUpperCase(),
+        posted_to_room: Number(r.POSTED_TO_ROOM || 0) ? 1 : 0,
+        status: String(r.STATUS || 'PENDING').toUpperCase(),
+        subtotal: round2(Number(r.SUBTOTAL || 0)),
+        tax_amount: round2(Number(r.TAX_AMOUNT || 0)),
+        total_amount: round2(Number(r.TOTAL_AMOUNT || 0)),
+        notes: r.NOTES || '',
+        created_at: r.CREATED_AT instanceof Date ? r.CREATED_AT.toISOString() : String(r.CREATED_AT || ''),
+        updated_at: r.UPDATED_AT instanceof Date ? r.UPDATED_AT.toISOString() : String(r.UPDATED_AT || '')
+      }));
+      return this._attachFoodOrderItems(conn, orders);
+    });
+  },
+
+  async getFoodOrdersByCid (cid) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT fo.order_id, fo.booking_id, fo.cid, fo.room_number, fo.service_type, fo.billing_mode,
+                fo.payment_status, fo.posted_to_room, fo.status, fo.subtotal, fo.tax_amount, fo.total_amount,
+                fo.notes, fo.created_at, fo.updated_at
+         FROM food_orders fo
+         WHERE fo.cid = :cid
+         ORDER BY fo.order_id DESC`,
+        { cid: Number(cid) }
+      );
+      const orders = res.rows.map((r) => ({
+        order_id: Number(r.ORDER_ID),
+        booking_id: r.BOOKING_ID != null ? Number(r.BOOKING_ID) : null,
+        cid: r.CID != null ? Number(r.CID) : null,
+        room_number: r.ROOM_NUMBER || '',
+        service_type: String(r.SERVICE_TYPE || 'ROOM_SERVICE').toUpperCase(),
+        billing_mode: String(r.BILLING_MODE || 'ROOM_BILL').toUpperCase(),
+        payment_status: String(r.PAYMENT_STATUS || 'UNPAID').toUpperCase(),
+        posted_to_room: Number(r.POSTED_TO_ROOM || 0) ? 1 : 0,
+        status: String(r.STATUS || 'PENDING').toUpperCase(),
+        subtotal: round2(Number(r.SUBTOTAL || 0)),
+        tax_amount: round2(Number(r.TAX_AMOUNT || 0)),
+        total_amount: round2(Number(r.TOTAL_AMOUNT || 0)),
+        notes: r.NOTES || '',
+        created_at: r.CREATED_AT instanceof Date ? r.CREATED_AT.toISOString() : String(r.CREATED_AT || ''),
+        updated_at: r.UPDATED_AT instanceof Date ? r.UPDATED_AT.toISOString() : String(r.UPDATED_AT || '')
+      }));
+      return this._attachFoodOrderItems(conn, orders);
+    });
+  },
+
+  async getFoodOrderById (orderId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT fo.order_id, fo.booking_id, fo.cid, fo.room_number, fo.service_type, fo.billing_mode,
+                fo.payment_status, fo.posted_to_room, fo.status, fo.subtotal, fo.tax_amount, fo.total_amount,
+                fo.notes, fo.created_at, fo.updated_at,
+                c.fullname AS guest_name, c.email AS guest_email
+         FROM food_orders fo
+         LEFT JOIN customer c ON c.cid = fo.cid
+         WHERE fo.order_id = :id`,
+        { id: Number(orderId) }
+      );
+      const r = res.rows[0];
+      if (!r) return null;
+      const base = {
+        order_id: Number(r.ORDER_ID),
+        booking_id: r.BOOKING_ID != null ? Number(r.BOOKING_ID) : null,
+        cid: r.CID != null ? Number(r.CID) : null,
+        guest_name: r.GUEST_NAME || 'Guest',
+        guest_email: r.GUEST_EMAIL || '',
+        room_number: r.ROOM_NUMBER || '',
+        service_type: String(r.SERVICE_TYPE || 'ROOM_SERVICE').toUpperCase(),
+        billing_mode: String(r.BILLING_MODE || 'ROOM_BILL').toUpperCase(),
+        payment_status: String(r.PAYMENT_STATUS || 'UNPAID').toUpperCase(),
+        posted_to_room: Number(r.POSTED_TO_ROOM || 0) ? 1 : 0,
+        status: String(r.STATUS || 'PENDING').toUpperCase(),
+        subtotal: round2(Number(r.SUBTOTAL || 0)),
+        tax_amount: round2(Number(r.TAX_AMOUNT || 0)),
+        total_amount: round2(Number(r.TOTAL_AMOUNT || 0)),
+        notes: r.NOTES || '',
+        created_at: r.CREATED_AT instanceof Date ? r.CREATED_AT.toISOString() : String(r.CREATED_AT || ''),
+        updated_at: r.UPDATED_AT instanceof Date ? r.UPDATED_AT.toISOString() : String(r.UPDATED_AT || '')
+      };
+      const withItems = await this._attachFoodOrderItems(conn, [base]);
+      return withItems[0];
+    });
+  },
+
+  async createFoodOrder ({ booking_id = null, cid = null, room_number = '', service_type = 'ROOM_SERVICE', billing_mode = 'ROOM_BILL', subtotal, tax_amount, total_amount, notes = '', items = [] }) {
+    const safeService = service_type === 'DINE_IN' ? 'DINE_IN' : 'ROOM_SERVICE';
+    const safeBilling = billing_mode === 'PAY_SEPARATELY' ? 'PAY_SEPARATELY' : 'ROOM_BILL';
+    const safeNotes = truncateUtf8Bytes(String(notes || '').trim(), 300);
+    const safeRoom = truncateUtf8Bytes(String(room_number || ''), 20);
+    return withConnection(async (conn) => {
+      try {
+        const res = await conn.execute(
+          `INSERT INTO food_orders (booking_id, cid, room_number, service_type, billing_mode, payment_status, posted_to_room, status, subtotal, tax_amount, total_amount, notes)
+           VALUES (:bookingId, :cid, :roomNumber, :serviceType, :billingMode, 'UNPAID', 0, 'PENDING', :subtotal, :taxAmount, :totalAmount, :notes)
+           RETURNING order_id INTO :outId`,
+          {
+            bookingId: booking_id != null ? Number(booking_id) : null,
+            cid: cid != null ? Number(cid) : null,
+            roomNumber: safeRoom,
+            serviceType: safeService,
+            billingMode: safeBilling,
+            subtotal: round2(Number(subtotal)),
+            taxAmount: round2(Number(tax_amount)),
+            totalAmount: round2(Number(total_amount)),
+            notes: safeNotes,
+            outId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+          },
+          { autoCommit: false }
+        );
+        const orderId = Number(res.outBinds.outId[0]);
+        for (const it of items) {
+          await conn.execute(
+            `INSERT INTO food_order_items (order_id, item_id, item_name, unit_price, quantity, line_total)
+             VALUES (:orderId, :itemId, :itemName, :unitPrice, :qty, :lineTotal)`,
+            {
+              orderId,
+              itemId: it.item_id != null ? Number(it.item_id) : null,
+              itemName: truncateUtf8Bytes(String(it.item_name || ''), 100),
+              unitPrice: round2(Number(it.unit_price)),
+              qty: Number(it.quantity),
+              lineTotal: round2(Number(it.line_total))
+            },
+            { autoCommit: false }
+          );
+        }
+        await conn.commit();
+        return this.getFoodOrderById(orderId);
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async updateFoodOrderStatus (orderId, { status = null, payment_status = null } = {}) {
+    const oid = Number(orderId);
+    return withConnection(async (conn) => {
+      try {
+        const res = await conn.execute(
+          `SELECT order_id, booking_id, billing_mode, payment_status, posted_to_room, status, total_amount
+           FROM food_orders WHERE order_id = :oid FOR UPDATE`,
+          { oid },
+          { autoCommit: false }
+        );
+        const row = res.rows[0];
+        if (!row) {
+          await conn.rollback();
+          return { ok: false, error: 'Food order not found.' };
+        }
+        let nextStatus = String(row.STATUS || 'PENDING').toUpperCase();
+        let nextPay = String(row.PAYMENT_STATUS || 'UNPAID').toUpperCase();
+        let posted = Number(row.POSTED_TO_ROOM || 0) ? 1 : 0;
+        let postedAmount = 0;
+
+        if (status) {
+          const target = String(status).toUpperCase().trim();
+          if (!['PENDING', 'PREPARING', 'SERVED', 'CANCELLED'].includes(target)) {
+            await conn.rollback();
+            return { ok: false, error: 'Invalid order status.' };
+          }
+          if (nextStatus === 'CANCELLED' && target !== 'CANCELLED') {
+            await conn.rollback();
+            return { ok: false, error: 'Cancelled orders cannot be reopened.' };
+          }
+          if (target === 'CANCELLED' && posted === 1) {
+            await conn.rollback();
+            return { ok: false, error: 'This order is already posted to the room bill and cannot be cancelled.' };
+          }
+          if (nextStatus === 'SERVED' && target !== 'SERVED') {
+            await conn.rollback();
+            return { ok: false, error: 'Served orders cannot be moved back.' };
+          }
+          nextStatus = target;
+
+          if (nextStatus === 'SERVED' && String(row.BILLING_MODE).toUpperCase() === 'ROOM_BILL' && posted === 0 && row.BOOKING_ID != null) {
+            const addAmt = round2(Number(row.TOTAL_AMOUNT || 0));
+            const pRes = await conn.execute(
+              `UPDATE pricing
+               SET extra_charges = extra_charges + :addAmt,
+                   total_price = total_price + :addAmt,
+                   payment_status = CASE WHEN UPPER(payment_status) = 'PAID' THEN 'PARTIAL' ELSE payment_status END
+               WHERE booking_id = :bid`,
+              { addAmt, bid: Number(row.BOOKING_ID) },
+              { autoCommit: false }
+            );
+            if ((pRes.rowsAffected || 0) > 0) {
+              posted = 1;
+              nextPay = 'POSTED_TO_ROOM';
+              postedAmount = addAmt;
+            }
+          }
+        }
+
+        if (payment_status) {
+          const targetPay = String(payment_status).toUpperCase().trim();
+          if (!['UNPAID', 'PAID', 'REFUNDED'].includes(targetPay)) {
+            await conn.rollback();
+            return { ok: false, error: 'Invalid payment status.' };
+          }
+          if (posted === 1) {
+            await conn.rollback();
+            return { ok: false, error: 'Room-billed orders are settled through the room booking folio.' };
+          }
+          if (nextStatus === 'CANCELLED' && targetPay === 'PAID') {
+            await conn.rollback();
+            return { ok: false, error: 'Cancelled orders cannot be marked paid.' };
+          }
+          nextPay = targetPay;
+        }
+
+        await conn.execute(
+          `UPDATE food_orders
+           SET status = :nextStatus, payment_status = :nextPay, posted_to_room = :posted, updated_at = CURRENT_TIMESTAMP
+           WHERE order_id = :oid`,
+          { nextStatus, nextPay, posted, oid },
+          { autoCommit: false }
+        );
+        await conn.commit();
+        const updated = await this.getFoodOrderById(oid);
+        return { ok: true, postedAmount, order: updated };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async cancelCustomerFoodOrder (orderId, cid) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `UPDATE food_orders
+         SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
+         WHERE order_id = :oid AND cid = :cid AND UPPER(status) = 'PENDING'`,
+        { oid: Number(orderId), cid: Number(cid) }
+      );
+      if ((res.rowsAffected || 0) === 0) {
+        return { ok: false, error: 'Only your pending orders can be cancelled before preparation starts.' };
+      }
+      const order = await this.getFoodOrderById(orderId);
+      return { ok: true, order };
     });
   }
 };
