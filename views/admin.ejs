@@ -61,7 +61,7 @@
         <div class="row">
             <!-- Left Section Navigation -->
             <div class="col-lg-3 col-xl-2 mb-4">
-                <div class="card box-shadow">
+                <div class="card box-shadow admin-sidebar-sticky">
                     <div class="card-header bg-white text-muted small text-uppercase py-2" style="letter-spacing: 0.05em;">
                         Sections
                     </div>
@@ -121,147 +121,191 @@
             <div class="col-lg-9 col-xl-10" id="tableContainer">
                 <div class="tab-content" id="adminTabContent">
 
-                    <!-- Section 1: Overview -->
+                    <!-- Section 1: Statistical Overview -->
                     <div class="tab-pane fade show active" id="overview" role="tabpanel" aria-labelledby="overview-tab">
-                        <div class="card box-shadow mb-4">
-                            <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap py-3">
-                                <h5 class="mb-0 font-weight-normal">Dashboard Overview</h5>
-                                <span class="text-muted font-weight-light small">Select any metric or sidebar section to manage</span>
+                        <%
+                          const ovData = (typeof overviewAnalytics !== 'undefined' && overviewAnalytics) ? overviewAnalytics : null;
+                          const ovSum = (ovData && ovData.summary) ? ovData.summary : {
+                            totalCombinedRevenue: confirmedRevenue,
+                            confirmedRevenue: confirmedRevenue,
+                            roomOnlyRevenue: confirmedRevenue,
+                            totalExtraCharges: 0,
+                            totalRestaurantRevenue: totalRestaurantRevenue,
+                            restaurantRevenueToday: restaurantRevenueToday,
+                            totalCollectedPayments: 0,
+                            outstandingBalance: confirmedRevenue,
+                            collectionRate: 0,
+                            avgBookingValue: 0,
+                            revenueBookingsCount: 0,
+                            activeStaysCount: confirmedReservation + checkedInReservation,
+                            occupancyRate: 0,
+                            totalRoomsCount: allRooms ? allRooms.length : 0,
+                            pendingFoodOrders: pendingFoodOrders
+                          };
+                          const safeOvJson = JSON.stringify(ovData || {}).replace(/</g, '\\u003c');
+                        %>
+                        <script type="application/json" id="overviewAnalyticsData"><%- safeOvJson %></script>
+
+                        <!-- Quiet Top Header -->
+                        <div class="d-flex justify-content-between align-items-baseline flex-wrap mb-3">
+                            <div>
+                                <h5 class="mb-0 font-weight-bold" style="color: #0f172a; letter-spacing: -0.015em;">Overview</h5>
+                                <div class="text-muted small">Live revenue trends, room mix, and operational snapshot</div>
                             </div>
-                            <div class="card-body">
-                                <h6 class="text-muted text-uppercase small mb-3" style="letter-spacing: 0.05em;">Operations &amp; Revenue</h6>
-                                <div class="row mb-4">
-                                    <div class="col-md-6 col-xl-3 mb-3 mb-xl-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card border-top-info" style="border-top-color: #17a2b8;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-wallet mr-2 text-info"></i>Confirmed Revenue</div>
-                                                <h4 class="font-weight-normal mb-0">Rs. <%= Number(confirmedRevenue || 0).toFixed(2) %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="revenue">
-                                                <span>View Active &amp; Completed</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6 col-xl-3 mb-3 mb-xl-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #e67e22;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-utensils mr-2" style="color: #e67e22;"></i>Restaurant Today</div>
-                                                <h4 class="font-weight-normal mb-0">Rs. <%= Number(restaurantRevenueToday || 0).toFixed(2) %></h4>
-                                                <div class="text-muted small mt-1">Total: Rs. <%= Number(totalRestaurantRevenue || 0).toFixed(2) %> &middot; <%= pendingFoodOrders %> active</div>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#restaurant">
-                                                <span>Manage Restaurant</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6 col-xl-3 mb-3 mb-md-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #007bff;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-sign-in-alt mr-2 text-primary"></i>Check-ins Today</div>
-                                                <h4 class="font-weight-normal mb-0"><%= checkInsToday %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="checked in">
-                                                <span>View Checked In</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6 col-xl-3">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #6c757d;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-sign-out-alt mr-2 text-secondary"></i>Check-outs Today</div>
-                                                <h4 class="font-weight-normal mb-0"><%= checkOutsToday %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="checked out">
-                                                <span>View Checked Out</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                </div>
+                            <div class="text-muted small ov-num mt-1 mt-sm-0">
+                                As of <%= todayStr %>
+                                &middot; Avg. booking Rs. <%= Number(ovSum.avgBookingValue || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) %>
+                            </div>
+                        </div>
 
-                                <h6 class="text-muted text-uppercase small mb-3" style="letter-spacing: 0.05em;">Reservation Status</h6>
-                                <div class="row mb-4">
-                                    <div class="col-md-4 mb-3 mb-md-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #28a745;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-check mr-2 text-success"></i>Confirmed Reservations</div>
-                                                <h4 class="font-weight-normal mb-0"><%= confirmedReservation %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="confirmed">
-                                                <span>View Details</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-4 mb-3 mb-md-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #FF8C00;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-clock mr-2" style="color: #FF8C00;"></i>Pending Approval</div>
-                                                <h4 class="font-weight-normal mb-0"><%= pendingReservation %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="pending">
-                                                <span>Review Pending</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #dc3545;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-times mr-2 text-danger"></i>Cancelled Reservations</div>
-                                                <h4 class="font-weight-normal mb-0"><%= cancelledReservation %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="cancelled">
-                                                <span>View Details</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                </div>
+                        <!-- Unified 4-Column Flat KPI Strip -->
+                        <div class="ov-kpi-strip mb-3">
+                            <a href="#reservation" data-filter="revenue" class="ov-kpi-cell overview-nav-link">
+                                <div class="ov-kpi-label">Total Revenue</div>
+                                <div class="ov-kpi-value">Rs. <%= Number(ovSum.totalCombinedRevenue || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+                                <div class="ov-kpi-sub">Rooms Rs. <%= Number(ovSum.roomOnlyRevenue || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) %> &middot; <%= ovSum.revenueBookingsCount %> stays</div>
+                            </a>
+                            <a href="#payments" class="ov-kpi-cell overview-nav-link">
+                                <div class="ov-kpi-label">Collected Payments</div>
+                                <div class="ov-kpi-value">Rs. <%= Number(ovSum.totalCollectedPayments || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+                                <div class="ov-kpi-sub"><%= ovSum.collectionRate %>% settled &middot; Rs. <%= Number(ovSum.outstandingBalance || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) %> due</div>
+                            </a>
+                            <a href="#housekeeping" class="ov-kpi-cell overview-nav-link">
+                                <div class="ov-kpi-label">Rooms Available</div>
+                                <div class="ov-kpi-value"><%= availableRoomsCount %> / <%= ovSum.totalRoomsCount %></div>
+                                <div class="ov-kpi-sub"><%= ovSum.occupancyRate %>% occupied &middot; <%= cleaningRoomsCount %> cleaning</div>
+                            </a>
+                            <a href="#restaurant" class="ov-kpi-cell overview-nav-link">
+                                <div class="ov-kpi-label">Restaurant Sales</div>
+                                <div class="ov-kpi-value">Rs. <%= Number(ovSum.totalRestaurantRevenue || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+                                <div class="ov-kpi-sub">Today Rs. <%= Number(ovSum.restaurantRevenueToday || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) %> &middot; <%= pendingFoodOrders %> active</div>
+                            </a>
+                        </div>
 
-                                <h6 class="text-muted text-uppercase small mb-3" style="letter-spacing: 0.05em;">Directory &amp; Setup</h6>
-                                <div class="row">
-                                    <div class="col-md-4 mb-3 mb-md-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #343a40;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-door-open mr-2"></i>Rooms Available</div>
-                                                <h4 class="font-weight-normal mb-0"><%= availableRoomsCount %> / <%= allRooms ? allRooms.length : 0 %></h4>
+                        <!-- Row 1: Trading-Style Revenue Chart (8 cols) + Room Type Revenue Donut (4 cols) -->
+                        <div class="row mb-3">
+                            <div class="col-xl-8 mb-3 mb-xl-0">
+                                <div class="ov-panel p-3 p-md-4 h-100 d-flex flex-column">
+                                    <div class="d-flex justify-content-between align-items-start flex-wrap mb-3" style="gap: 0.75rem;">
+                                        <div>
+                                            <div class="text-muted small mb-1" id="ovChartSeriesLabel">Combined Revenue (Cumulative)</div>
+                                            <div class="d-flex align-items-baseline flex-wrap" style="gap: 0.65rem;">
+                                                <div class="ov-chart-headline" id="ovChartHeadline">Rs. <%= Number(ovSum.totalCombinedRevenue || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+                                                <span class="ov-delta ov-delta-pos" id="ovChartDelta"></span>
                                             </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#housekeeping">
-                                                <span>Manage Housekeeping</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
+                                            <div class="text-muted small ov-num mt-1" id="ovChartSub"></div>
+                                        </div>
+                                        <div class="d-flex align-items-center flex-wrap" style="gap: 0.5rem;">
+                                            <div class="ov-seg" role="group" aria-label="Chart mode">
+                                                <button type="button" class="ov-seg-btn is-active" data-ov-mode="cumulative">Curve</button>
+                                                <button type="button" class="ov-seg-btn" data-ov-mode="daily">Daily</button>
+                                            </div>
+                                            <div class="ov-seg" role="group" aria-label="Timeframe">
+                                                <button type="button" class="ov-seg-btn" data-ov-range="7">7D</button>
+                                                <button type="button" class="ov-seg-btn is-active" data-ov-range="14">14D</button>
+                                                <button type="button" class="ov-seg-btn" data-ov-range="30">30D</button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="col-md-4 mb-3 mb-md-0">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #343a40;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-users mr-2"></i>Registered Accounts</div>
-                                                <h4 class="font-weight-normal mb-0"><%= totalCustomers %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#customers">
-                                                <span>Manage Accounts</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
+
+                                    <div class="ov-series-tabs mb-3" role="tablist" aria-label="Revenue series">
+                                        <button type="button" class="ov-series-tab is-active" data-ov-series="total">Combined</button>
+                                        <button type="button" class="ov-series-tab" data-ov-series="room">Rooms</button>
+                                        <button type="button" class="ov-series-tab" data-ov-series="dining">Restaurant</button>
+                                        <button type="button" class="ov-series-tab" data-ov-series="collected">Collected</button>
                                     </div>
-                                    <div class="col-md-4">
-                                        <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #343a40;">
-                                            <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-file-alt mr-2"></i>Total Reservations</div>
-                                                <h4 class="font-weight-normal mb-0"><%= totalReservations %><% if (expiredReservation > 0) { %> <small class="text-muted" style="font-size: 0.85rem;">(<%= expiredReservation %> expired)</small><% } %></h4>
-                                            </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="all">
-                                                <span>View All</span>
-                                                <i class="fas fa-angle-right"></i>
-                                            </a>
-                                        </div>
-                                    </div>
+
+                                    <div class="ov-chart-wrap flex-grow-1" id="ovTradingChart"></div>
                                 </div>
                             </div>
+
+                            <div class="col-xl-4">
+                                <div class="ov-panel p-3 p-md-4 h-100 d-flex flex-column">
+                                    <div class="ov-panel-head">
+                                        <h6 class="ov-panel-title">Revenue by Room Type</h6>
+                                        <a href="#roomprices" class="ov-panel-link overview-nav-link">Pricing</a>
+                                    </div>
+                                    <div class="text-center my-auto py-2" id="ovRoomTypeDonut"></div>
+                                    <div class="ov-legend-list mt-3 pt-2" style="border-top: 1px solid #edf1f6;" id="ovRoomTypeLegend"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Row 2: Status Pie + Room Readiness Pie + Payment Collection Summary -->
+                        <div class="row mb-3">
+                            <div class="col-md-6 col-xl-4 mb-3 mb-xl-0">
+                                <div class="ov-panel p-3 p-md-4 h-100 d-flex flex-column">
+                                    <div class="ov-panel-head">
+                                        <h6 class="ov-panel-title">Reservation Status</h6>
+                                        <a href="#reservation" data-filter="all" class="ov-panel-link overview-nav-link">View all</a>
+                                    </div>
+                                    <div class="text-center mb-3" id="ovStatusDonut"></div>
+                                    <div class="ov-legend-list mt-auto" id="ovStatusLegend"></div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6 col-xl-4 mb-3 mb-xl-0">
+                                <div class="ov-panel p-3 p-md-4 h-100 d-flex flex-column">
+                                    <div class="ov-panel-head">
+                                        <h6 class="ov-panel-title">Room Readiness</h6>
+                                        <a href="#housekeeping" class="ov-panel-link overview-nav-link">Housekeeping</a>
+                                    </div>
+                                    <div class="text-center mb-3" id="ovHousekeepingDonut"></div>
+                                    <div class="ov-legend-list mt-auto" id="ovHousekeepingLegend"></div>
+                                </div>
+                            </div>
+
+                            <div class="col-xl-4">
+                                <div class="ov-panel p-3 p-md-4 h-100 d-flex flex-column">
+                                    <div class="ov-panel-head">
+                                        <h6 class="ov-panel-title">Payment Collection</h6>
+                                        <a href="#payments" class="ov-panel-link overview-nav-link">Ledger</a>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <div class="d-flex justify-content-between align-items-baseline mb-1">
+                                            <span class="small text-muted">Collection Rate</span>
+                                            <span class="small font-weight-bold text-dark ov-num"><%= ovSum.collectionRate %>%</span>
+                                        </div>
+                                        <div class="ov-thin-track" style="height: 8px;">
+                                            <div class="ov-thin-fill" style="width: <%= ovSum.collectionRate %>%; background: #16a34a;"></div>
+                                        </div>
+                                        <div class="d-flex justify-content-between small text-muted ov-num mt-2">
+                                            <span>Settled: <strong class="text-dark">Rs. <%= Number(ovSum.totalCollectedPayments || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) %></strong></span>
+                                            <span>Pending: <strong class="text-dark">Rs. <%= Number(ovSum.outstandingBalance || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) %></strong></span>
+                                        </div>
+                                    </div>
+
+                                    <div class="pt-3 mt-auto" style="border-top: 1px solid #edf1f6;">
+                                        <div class="text-muted small mb-2">By Payment Method</div>
+                                        <div id="ovPaymentMethods"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottom Quick Pulse Strip -->
+                        <div class="ov-pulse-strip">
+                            <a href="#reservation" data-filter="checked in" class="ov-pulse-item overview-nav-link">
+                                <span>Check-ins Today</span>
+                                <span class="ov-pulse-val"><%= checkInsToday %></span>
+                            </a>
+                            <a href="#reservation" data-filter="checked out" class="ov-pulse-item overview-nav-link">
+                                <span>Check-outs Today</span>
+                                <span class="ov-pulse-val"><%= checkOutsToday %></span>
+                            </a>
+                            <a href="#reservation" data-filter="pending" class="ov-pulse-item overview-nav-link">
+                                <span>Pending Approval</span>
+                                <span class="ov-pulse-val"><%= pendingReservation %></span>
+                            </a>
+                            <a href="#customers" class="ov-pulse-item overview-nav-link">
+                                <span>Registered Accounts</span>
+                                <span class="ov-pulse-val"><%= totalCustomers %></span>
+                            </a>
+                            <a href="#reservation" data-filter="all" class="ov-pulse-item overview-nav-link">
+                                <span>Total Reservations</span>
+                                <span class="ov-pulse-val"><%= totalReservations %></span>
+                            </a>
                         </div>
                     </div>
 
@@ -886,7 +930,7 @@
                                 <div>
                                     <h5 class="mb-0 font-weight-normal">Email Notifications</h5>
                                     <div class="text-muted small mt-1">
-                                        Delivery Mode: <%= smtpConfigured ? 'SMTP Configured (external emails active)' : 'In-App Notification Log (set SMTP_HOST, SMTP_USER, SMTP_PASS in .env for external SMTP)' %>
+                                        Booking confirmations, status updates, and check-in reminders sent to guests
                                     </div>
                                 </div>
                                 <button type="button" id="sendRemindersBtn" class="btn btn-outline-primary btn-sm mt-2 mt-sm-0">
@@ -910,14 +954,18 @@
                                         </thead>
                                         <tbody>
                                         <% if (allEmailLogs && allEmailLogs.length > 0) { %>
-                                            <% allEmailLogs.forEach(function (mail, idx) { %>
+                                            <% allEmailLogs.forEach(function (mail, idx) {
+                                                const adminMailEvent = String(mail.event_type || 'UPDATE').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+                                                const rawSt = String(mail.status || '').toUpperCase();
+                                                const adminMailStatus = rawSt === 'SENT' ? 'Sent' : (rawSt === 'FAILED' ? 'Failed' : 'Delivered');
+                                            %>
                                             <tr>
                                                 <th scope="row"><%= (idx + 1) %></th>
                                                 <td><%= mail.booking_id ? ('#' + mail.booking_id) : '—' %></td>
                                                 <td><%= mail.recipient_email %></td>
-                                                <td><%= mail.event_type %></td>
+                                                <td><%= adminMailEvent %></td>
                                                 <td><%= mail.subject %></td>
-                                                <td><%= mail.status %></td>
+                                                <td><%= adminMailStatus %></td>
                                                 <td><%= mail.created_at ? String(mail.created_at).replace('T', ' ').slice(0, 19) : '—' %></td>
                                             </tr>
                                             <% }); %>
@@ -1419,5 +1467,6 @@
 <script src="assets/js/dataTables.select.min.js"></script>
 <script src="js/form-submission.js"></script>
 <script src="js/admin.js"></script>
+<script src="js/admin-overview.js"></script>
 </body>
 </html>

@@ -281,11 +281,11 @@ $(document).ready(function () {
     }
   });
 
-  // Card footer clicks: switch to the right section and apply status filter
-  $('.card-footer[href]').on('click', function (e) {
+  // Overview KPI / chart legend / card footer clicks: switch section and apply status filter
+  $(document).on('click', '.card-footer[href], .overview-nav-link[href]', function (e) {
     e.preventDefault();
     var tabTarget = $(this).attr('href');
-    var filter = $(this).data('filter') || '';
+    var filter = $(this).attr('data-filter') || '';
 
     activateAdminSection(tabTarget);
 

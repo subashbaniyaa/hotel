@@ -373,16 +373,196 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
     let pendingFoodOrders = 0;
     let restaurantRevenueToday = 0;
     let totalRestaurantRevenue = 0;
+    let unpostedRestaurantRevenue = 0;
     for (const fo of allFoodOrders) {
       const fSt = String(fo.status || '').toUpperCase();
       if (fSt === 'PENDING' || fSt === 'PREPARING') pendingFoodOrders++;
       if (fSt !== 'CANCELLED') {
-        totalRestaurantRevenue = round2(totalRestaurantRevenue + Number(fo.total_amount || 0));
+        const amt = Number(fo.total_amount || 0);
+        totalRestaurantRevenue = round2(totalRestaurantRevenue + amt);
+        if (String(fo.billing_mode || '').toUpperCase() !== 'ROOM_BILL' || String(fo.payment_status || '').toUpperCase() !== 'POSTED_TO_ROOM') {
+          unpostedRestaurantRevenue = round2(unpostedRestaurantRevenue + amt);
+        }
         if (fo.created_at && localDateFromIso(fo.created_at) === today) {
-          restaurantRevenueToday = round2(restaurantRevenueToday + Number(fo.total_amount || 0));
+          restaurantRevenueToday = round2(restaurantRevenueToday + amt);
         }
       }
     }
+
+    // Build real analytics payload for Overview trading charts & pie charts
+    const dayKeys = [];
+    for (let i = 29; i >= 0; i--) {
+      dayKeys.push(dateToday(-i));
+    }
+    const dayBuckets = new Map();
+    for (const d of dayKeys) {
+      dayBuckets.set(d, {
+        date: d,
+        roomRevenue: 0,
+        diningRevenue: 0,
+        collectedRevenue: 0,
+        bookingsCount: 0,
+        ordersCount: 0
+      });
+    }
+
+    const roomTypeStats = {
+      Deluxe: { type: 'Deluxe', revenue: 0, count: 0 },
+      Double: { type: 'Double', revenue: 0, count: 0 },
+      Single: { type: 'Single', revenue: 0, count: 0 }
+    };
+    let totalExtraCharges = 0;
+    let activeStaysCount = 0;
+    let revenueBookingsCount = 0;
+    let roomOnlyRevenueTotal = 0;
+    let totalCollectedPayments = 0;
+    const paymentMethodTotals = new Map();
+
+    const bookingDateKey = (b) => {
+      if (b.booked_date && /^\d{4}-\d{2}-\d{2}$/.test(String(b.booked_date))) {
+        return String(b.booked_date);
+      }
+      if (b.timestamp) {
+        const ld = localDateFromIso(b.timestamp);
+        if (ld) return ld;
+      }
+      return b.start && /^\d{4}-\d{2}-\d{2}$/.test(String(b.start)) ? String(b.start) : today;
+    };
+
+    for (const b of allBookings) {
+      const st = String(b.status || '').toUpperCase();
+      const bKey = bookingDateKey(b);
+      const bucket = dayBuckets.get(bKey);
+      if (bucket) bucket.bookingsCount += 1;
+
+      if (st === 'CONFIRMED' || st === 'CHECKED_IN' || st === 'CHECKED_OUT') {
+        revenueBookingsCount += 1;
+        if (st === 'CONFIRMED' || st === 'CHECKED_IN') activeStaysCount += 1;
+        const tot = Number(b.total_price || 0);
+        const extra = Number(b.extra_charges || 0);
+        const roomOnly = Math.max(0, round2(tot - extra));
+        roomOnlyRevenueTotal = round2(roomOnlyRevenueTotal + roomOnly);
+        totalExtraCharges = round2(totalExtraCharges + extra);
+
+        const rawType = String(b.type || 'Single');
+        const normType = /deluxe/i.test(rawType) ? 'Deluxe' : (/double/i.test(rawType) ? 'Double' : 'Single');
+        roomTypeStats[normType].revenue = round2(roomTypeStats[normType].revenue + tot);
+        roomTypeStats[normType].count += 1;
+
+        if (bucket) {
+          bucket.roomRevenue = round2(bucket.roomRevenue + roomOnly);
+        }
+      }
+    }
+
+    for (const fo of allFoodOrders) {
+      const fSt = String(fo.status || '').toUpperCase();
+      if (fSt === 'CANCELLED') continue;
+      const fKey = fo.created_at ? localDateFromIso(fo.created_at) : today;
+      const bucket = dayBuckets.get(fKey);
+      if (bucket) {
+        bucket.diningRevenue = round2(bucket.diningRevenue + Number(fo.total_amount || 0));
+        bucket.ordersCount += 1;
+      }
+    }
+
+    for (const p of allPayments) {
+      const pSt = String(p.status || '').toUpperCase();
+      if (pSt !== 'PAID' && pSt !== 'PARTIAL') continue;
+      const amt = Number(p.amount || 0);
+      totalCollectedPayments = round2(totalCollectedPayments + amt);
+      const method = String(p.method || 'OTHER').toUpperCase();
+      paymentMethodTotals.set(method, round2((paymentMethodTotals.get(method) || 0) + amt));
+      const pKey = p.paid_at ? localDateFromIso(p.paid_at) : today;
+      const bucket = dayBuckets.get(pKey);
+      if (bucket) {
+        bucket.collectedRevenue = round2(bucket.collectedRevenue + amt);
+      }
+    }
+
+    // Also include bookings/orders older than 30 days into cumulative baseline
+    const firstDayKey = dayKeys[0];
+    let baselineRoom = 0;
+    let baselineDining = 0;
+    let baselineCollected = 0;
+    for (const b of allBookings) {
+      const st = String(b.status || '').toUpperCase();
+      if (st !== 'CONFIRMED' && st !== 'CHECKED_IN' && st !== 'CHECKED_OUT') continue;
+      if (bookingDateKey(b) < firstDayKey) {
+        baselineRoom = round2(baselineRoom + Math.max(0, Number(b.total_price || 0) - Number(b.extra_charges || 0)));
+      }
+    }
+    for (const fo of allFoodOrders) {
+      if (String(fo.status || '').toUpperCase() === 'CANCELLED') continue;
+      const fKey = fo.created_at ? localDateFromIso(fo.created_at) : today;
+      if (fKey < firstDayKey) {
+        baselineDining = round2(baselineDining + Number(fo.total_amount || 0));
+      }
+    }
+    for (const p of allPayments) {
+      const pSt = String(p.status || '').toUpperCase();
+      if (pSt !== 'PAID' && pSt !== 'PARTIAL') continue;
+      const pKey = p.paid_at ? localDateFromIso(p.paid_at) : today;
+      if (pKey < firstDayKey) {
+        baselineCollected = round2(baselineCollected + Number(p.amount || 0));
+      }
+    }
+
+    const totalCombinedRevenue = round2(confirmedRevenue + unpostedRestaurantRevenue);
+    const outstandingBalance = Math.max(0, round2(confirmedRevenue - totalCollectedPayments));
+    const collectionRate = confirmedRevenue > 0 ? Math.min(100, Math.round((totalCollectedPayments / confirmedRevenue) * 100)) : 0;
+    const avgBookingValue = revenueBookingsCount > 0 ? round2(confirmedRevenue / revenueBookingsCount) : 0;
+    const totalRoomsCount = allRooms.length || 0;
+    const occupancyRate = totalRoomsCount > 0 ? Math.round((occupiedRoomsCount / totalRoomsCount) * 100) : 0;
+
+    const overviewAnalytics = {
+      today,
+      series: dayKeys.map((d) => dayBuckets.get(d)),
+      baselines: {
+        room: baselineRoom,
+        dining: baselineDining,
+        collected: baselineCollected
+      },
+      summary: {
+        totalCombinedRevenue,
+        confirmedRevenue,
+        roomOnlyRevenue: roomOnlyRevenueTotal,
+        totalExtraCharges,
+        totalRestaurantRevenue,
+        restaurantRevenueToday,
+        totalCollectedPayments,
+        outstandingBalance,
+        collectionRate,
+        avgBookingValue,
+        revenueBookingsCount,
+        activeStaysCount,
+        occupancyRate,
+        totalRoomsCount,
+        pendingFoodOrders
+      },
+      roomTypeMix: [
+        roomTypeStats.Deluxe,
+        roomTypeStats.Double,
+        roomTypeStats.Single
+      ],
+      statusMix: [
+        { key: 'confirmed', label: 'Confirmed', count: confirmedReservation, color: '#0d9488' },
+        { key: 'checked in', label: 'Checked In', count: checkedInReservation, color: '#2563eb' },
+        { key: 'checked out', label: 'Checked Out', count: checkedOutReservation, color: '#475569' },
+        { key: 'pending', label: 'Pending', count: pendingReservation, color: '#d97706' },
+        { key: 'cancelled', label: 'Cancelled', count: cancelledReservation, color: '#dc2626' },
+        { key: 'expired', label: 'Expired', count: expiredReservation, color: '#94a3b8' }
+      ],
+      housekeepingMix: [
+        { key: 'AVAILABLE', label: 'Available', count: availableRoomsCount, color: '#16a34a' },
+        { key: 'OCCUPIED', label: 'Occupied', count: occupiedRoomsCount, color: '#2563eb' },
+        { key: 'NEEDS_CLEANING', label: 'Needs Cleaning', count: cleaningRoomsCount, color: '#d97706' },
+        { key: 'MAINTENANCE', label: 'Maintenance', count: maintenanceRoomsCount, color: '#64748b' }
+      ],
+      paymentMethods: Array.from(paymentMethodTotals.entries())
+        .map(([method, amount]) => ({ method, amount }))
+        .sort((a, b) => b.amount - a.amount)
+    };
 
     res.render('admin', {
       csrfToken: req.session.csrf_token,
@@ -421,6 +601,7 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       pendingFoodOrders,
       restaurantRevenueToday,
       totalRestaurantRevenue,
+      overviewAnalytics,
       smtpConfigured: mailer.isSmtpConfigured(),
       effectiveStatus,
       diffDays,
@@ -2016,6 +2197,23 @@ app.post('/app/admin/update_food_order.php', requireAdmin, async (req, res, next
 // 404 fallback
 app.use((req, res) => {
   res.status(404).render('page-404');
+});
+
+// Clean error handler (never expose raw stack traces or internal file paths to users)
+app.use((err, req, res, next) => {
+  console.error('Unhandled request error:', err);
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith('/app/') || (req.headers.accept && req.headers.accept.includes('application/json'))) {
+    return res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' });
+  }
+  return res.status(500).send(
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Something went wrong</title>' +
+    '<link rel="stylesheet" href="/assets/css/bootstrap.min.css"></head>' +
+    '<body class="bg-light d-flex align-items-center justify-content-center" style="min-height:100vh;">' +
+    '<div class="text-center p-4"><h3 class="mb-2">Something went wrong</h3>' +
+    '<p class="text-muted mb-3">Please refresh the page or return home and try again.</p>' +
+    '<a href="/index.php" class="btn btn-dark btn-sm">Back to Home</a></div></body></html>'
+  );
 });
 
 store.initStore().then(() => {
