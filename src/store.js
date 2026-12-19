@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { initOraclePool, closeOraclePool, oracleStore } = require('./db/oracleAdapter');
+const { dateToday, calculateBookingAmounts, formatRoomTypeLabel, round2, truncateUtf8Bytes } = require('./helpers');
 
 function loadDotEnvIfPresent () {
   const envPath = path.join(__dirname, '..', '.env');
@@ -24,6 +25,10 @@ function loadDotEnvIfPresent () {
 
 loadDotEnvIfPresent();
 
+function isoDaysAgo (days) {
+  return new Date(Date.now() - days * 86400000).toISOString();
+}
+
 // In-memory store (fallback when Oracle env vars are not configured)
 const customers = new Map([
   [1, {
@@ -32,7 +37,9 @@ const customers = new Map([
     email: 'subash@gmail.com',
     password: '$2y$10$PL42QZbLLE9/SiHKMqjF5uVK3KUywAmnpUvQNC59USPPLK8085meu',
     phone: '',
-    isadmin: 1
+    isadmin: 1,
+    is_verified: 1,
+    created_at: isoDaysAgo(30)
   }],
   [2, {
     cid: 2,
@@ -40,7 +47,9 @@ const customers = new Map([
     email: 'alsan@gmail.com',
     password: '$2y$10$7Ahl8sbikd0NlCBtdn5EMu38izCk9sO2BoVZVrszOtq2WDs07deGy',
     phone: '',
-    isadmin: 0
+    isadmin: 0,
+    is_verified: 1,
+    created_at: isoDaysAgo(25)
   }],
   [3, {
     cid: 3,
@@ -48,14 +57,44 @@ const customers = new Map([
     email: 'sushil@gmail.com',
     password: '$2y$10$R6mC.Uo3wTDDjovHJtORvuuupXOfFdyQ2KLbwYl8DBj62/Q4KC75i',
     phone: '',
-    isadmin: 0
+    isadmin: 0,
+    is_verified: 1,
+    created_at: isoDaysAgo(20)
   }]
 ]);
 
-const { dateToday, calculateBookingAmounts } = require('./helpers');
-
-function isoDaysAgo (days) {
-  return new Date(Date.now() - days * 86400000).toISOString();
+// Seed individual rooms matching default inventory (10 Single, 8 Double, 5 Deluxe)
+const rooms = new Map();
+let nextRoomId = 1;
+for (let i = 1; i <= 10; i++) {
+  const id = nextRoomId++;
+  rooms.set(id, {
+    room_id: id,
+    room_number: String(100 + i),
+    room_type: 'Single',
+    floor: 1,
+    housekeeping_status: 'AVAILABLE'
+  });
+}
+for (let i = 1; i <= 8; i++) {
+  const id = nextRoomId++;
+  rooms.set(id, {
+    room_id: id,
+    room_number: String(200 + i),
+    room_type: 'Double',
+    floor: 2,
+    housekeeping_status: 'AVAILABLE'
+  });
+}
+for (let i = 1; i <= 5; i++) {
+  const id = nextRoomId++;
+  rooms.set(id, {
+    room_id: id,
+    room_number: String(300 + i),
+    room_type: 'Deluxe',
+    floor: 3,
+    housekeeping_status: 'AVAILABLE'
+  });
 }
 
 const seedBooking1Start = dateToday(-10);
@@ -85,12 +124,27 @@ const seedBooking3Amounts = calculateBookingAmounts({
   settings: { deluxeDiscountPct: 10, taxPct: 13 }
 });
 
+const seedBooking4Start = dateToday(0);
+const seedBooking4End = dateToday(2);
+const seedBooking4Amounts = calculateBookingAmounts({
+  type: 'Single',
+  rate: 150,
+  nights: 2,
+  settings: { deluxeDiscountPct: 10, taxPct: 13 }
+});
+
 const bookings = new Map([
   [1, {
     id: 1,
     cid: 2,
-    status: 'CONFIRMED',
+    room_id: 11,
+    room_number: '201',
+    status: 'CHECKED_OUT',
     notes: 'Airport transfer requested',
+    checked_in_at: isoDaysAgo(10),
+    checked_out_at: isoDaysAgo(8),
+    cancelled_at: null,
+    cancellation_reason: '',
     start: seedBooking1Start,
     end: seedBooking1End,
     type: 'Double',
@@ -104,14 +158,22 @@ const bookings = new Map([
     base_amount: seedBooking1Amounts.baseAmount,
     discount_amount: seedBooking1Amounts.discountAmount,
     tax_amount: seedBooking1Amounts.taxAmount,
+    extra_charges: 0,
     total_price: seedBooking1Amounts.totalPrice,
+    payment_status: 'PAID',
     booked_date: dateToday(-12)
   }],
   [2, {
     id: 2,
     cid: 2,
-    status: 'CONFIRMED',
+    room_id: 19,
+    room_number: '301',
+    status: 'CHECKED_OUT',
     notes: '',
+    checked_in_at: isoDaysAgo(4),
+    checked_out_at: isoDaysAgo(2),
+    cancelled_at: null,
+    cancellation_reason: '',
     start: seedBooking2Start,
     end: seedBooking2End,
     type: 'Deluxe',
@@ -125,14 +187,22 @@ const bookings = new Map([
     base_amount: seedBooking2Amounts.baseAmount,
     discount_amount: seedBooking2Amounts.discountAmount,
     tax_amount: seedBooking2Amounts.taxAmount,
+    extra_charges: 0,
     total_price: seedBooking2Amounts.totalPrice,
+    payment_status: 'PAID',
     booked_date: dateToday(-5)
   }],
   [3, {
     id: 3,
     cid: 3,
-    status: 'CONFIRMED',
+    room_id: 20,
+    room_number: '302',
+    status: 'CHECKED_OUT',
     notes: 'Late check-out approved',
+    checked_in_at: isoDaysAgo(6),
+    checked_out_at: isoDaysAgo(3),
+    cancelled_at: null,
+    cancellation_reason: '',
     start: seedBooking3Start,
     end: seedBooking3End,
     type: 'Deluxe',
@@ -146,8 +216,39 @@ const bookings = new Map([
     base_amount: seedBooking3Amounts.baseAmount,
     discount_amount: seedBooking3Amounts.discountAmount,
     tax_amount: seedBooking3Amounts.taxAmount,
+    extra_charges: 0,
     total_price: seedBooking3Amounts.totalPrice,
+    payment_status: 'PAID',
     booked_date: dateToday(-8)
+  }],
+  [4, {
+    id: 4,
+    cid: 2,
+    room_id: null,
+    room_number: null,
+    status: 'CONFIRMED',
+    notes: 'Arriving around 3 PM',
+    checked_in_at: null,
+    checked_out_at: null,
+    cancelled_at: null,
+    cancellation_reason: '',
+    start: seedBooking4Start,
+    end: seedBooking4End,
+    type: 'Single',
+    requirement: 'non smoking',
+    adults: 1,
+    children: 0,
+    requests: 'Near elevator',
+    timestamp: isoDaysAgo(1),
+    hash: 'seed_booking_4',
+    nights: 2,
+    base_amount: seedBooking4Amounts.baseAmount,
+    discount_amount: seedBooking4Amounts.discountAmount,
+    tax_amount: seedBooking4Amounts.taxAmount,
+    extra_charges: 0,
+    total_price: seedBooking4Amounts.totalPrice,
+    payment_status: 'UNPAID',
+    booked_date: dateToday(-1)
   }]
 ]);
 
@@ -180,6 +281,36 @@ const emailLogs = [
   }
 ];
 
+const payments = [
+  {
+    payment_id: 1,
+    booking_id: 1,
+    amount: seedBooking1Amounts.totalPrice,
+    method: 'CASH',
+    transaction_ref: 'RCPT-SEED-001',
+    status: 'PAID',
+    paid_at: isoDaysAgo(8)
+  },
+  {
+    payment_id: 2,
+    booking_id: 2,
+    amount: seedBooking2Amounts.totalPrice,
+    method: 'CARD',
+    transaction_ref: 'RCPT-SEED-002',
+    status: 'PAID',
+    paid_at: isoDaysAgo(2)
+  },
+  {
+    payment_id: 3,
+    booking_id: 3,
+    amount: seedBooking3Amounts.totalPrice,
+    method: 'ESEWA',
+    transaction_ref: 'RCPT-SEED-003',
+    status: 'PAID',
+    paid_at: isoDaysAgo(3)
+  }
+];
+
 const roomPrices = new Map([
   ['deluxe', 250],
   ['double', 180],
@@ -198,9 +329,10 @@ const hotelSettings = {
 };
 
 let nextCid = 4;
-let nextBookingId = 4;
+let nextBookingId = 5;
 let nextReviewId = 2;
 let nextEmailLogId = 2;
+let nextPaymentId = 4;
 let useOracle = false;
 
 async function initStore () {
@@ -265,7 +397,9 @@ const memoryStore = {
       email,
       password: passwordHash,
       phone,
-      isadmin: isadmin ? 1 : 0
+      isadmin: isadmin ? 1 : 0,
+      is_verified: 0,
+      created_at: new Date().toISOString()
     };
     customers.set(cid, record);
     return record;
@@ -288,10 +422,19 @@ const memoryStore = {
     if (!existing || existing.isadmin === 1) return false;
     customers.delete(id);
     for (const [bid, b] of bookings.entries()) {
-      if (b.cid === id) bookings.delete(bid);
+      if (b.cid === id) {
+        if (b.room_id && String(b.status).toUpperCase() === 'CHECKED_IN') {
+          const rm = rooms.get(Number(b.room_id));
+          if (rm) rm.housekeeping_status = 'NEEDS_CLEANING';
+        }
+        bookings.delete(bid);
+      }
     }
     for (const [rid, rv] of reviews.entries()) {
       if (rv.cid === id) reviews.delete(rid);
+    }
+    for (const mail of emailLogs) {
+      if (mail.cid === id) mail.cid = null;
     }
     return true;
   },
@@ -323,15 +466,136 @@ const memoryStore = {
     return { ...hotelSettings };
   },
 
+  async getRooms () {
+    const occupiedRoomBooking = new Map();
+    for (const b of bookings.values()) {
+      if (String(b.status).toUpperCase() === 'CHECKED_IN' && b.room_id) {
+        occupiedRoomBooking.set(Number(b.room_id), b.id);
+      }
+    }
+    return Array.from(rooms.values())
+      .map((r) => ({
+        ...r,
+        current_booking_id: occupiedRoomBooking.get(r.room_id) || null
+      }))
+      .sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
+  },
+
+  async getRoomById (roomId) {
+    const r = rooms.get(Number(roomId));
+    if (!r) return null;
+    let currentBookingId = null;
+    for (const b of bookings.values()) {
+      if (String(b.status).toUpperCase() === 'CHECKED_IN' && Number(b.room_id) === r.room_id) {
+        currentBookingId = b.id;
+        break;
+      }
+    }
+    return { ...r, current_booking_id: currentBookingId };
+  },
+
+  async getMaintenanceRoomCountByType (roomType) {
+    const target = String(roomType || '').toLowerCase();
+    let count = 0;
+    for (const r of rooms.values()) {
+      if (r.room_type.toLowerCase() === target && r.housekeeping_status === 'MAINTENANCE') {
+        count++;
+      }
+    }
+    return count;
+  },
+
+  async updateRoomHousekeepingStatus (roomId, housekeepingStatus) {
+    const nextStatus = String(housekeepingStatus || '').toUpperCase().trim();
+    if (!['AVAILABLE', 'NEEDS_CLEANING', 'MAINTENANCE'].includes(nextStatus)) {
+      return { ok: false, error: 'Invalid housekeeping status.' };
+    }
+    const r = rooms.get(Number(roomId));
+    if (!r) return { ok: false, error: 'Room not found.' };
+
+    for (const b of bookings.values()) {
+      if (String(b.status).toUpperCase() === 'CHECKED_IN' && Number(b.room_id) === r.room_id) {
+        return { ok: false, error: `Room ${r.room_number} is currently occupied by a checked-in guest. Check out the guest first.` };
+      }
+    }
+
+    r.housekeeping_status = nextStatus;
+    return { ok: true, room_number: r.room_number, housekeeping_status: nextStatus };
+  },
+
   async setRoomConfig ({ prices, inventory, settings }) {
-    roomPrices.set('deluxe', Number(prices.deluxe));
-    roomPrices.set('double', Number(prices.double));
-    roomPrices.set('single', Number(prices.single));
+    const floorMap = { single: 1, double: 2, deluxe: 3 };
+    const occupiedByType = new Map();
+    for (const b of bookings.values()) {
+      if (String(b.status).toUpperCase() === 'CHECKED_IN' && b.room_id) {
+        const rm = rooms.get(Number(b.room_id));
+        if (rm) {
+          const t = rm.room_type.toLowerCase();
+          occupiedByType.set(t, (occupiedByType.get(t) || 0) + 1);
+        }
+      }
+    }
+
+    for (const type of ['single', 'double', 'deluxe']) {
+      const targetCount = Number(inventory[type]);
+      const occ = occupiedByType.get(type) || 0;
+      if (targetCount < occ) {
+        return {
+          ok: false,
+          error: `Cannot reduce ${formatRoomTypeLabel(type)} rooms to ${targetCount} while ${occ} room(s) are currently occupied.`
+        };
+      }
+    }
+
+    roomPrices.set('deluxe', round2(Number(prices.deluxe)));
+    roomPrices.set('double', round2(Number(prices.double)));
+    roomPrices.set('single', round2(Number(prices.single)));
     roomInventory.set('deluxe', Number(inventory.deluxe));
     roomInventory.set('double', Number(inventory.double));
     roomInventory.set('single', Number(inventory.single));
     hotelSettings.deluxeDiscountPct = Number(settings.deluxeDiscountPct);
     hotelSettings.taxPct = Number(settings.taxPct);
+
+    for (const type of ['single', 'double', 'deluxe']) {
+      const label = formatRoomTypeLabel(type);
+      const targetCount = Number(inventory[type]);
+      const matching = Array.from(rooms.values())
+        .filter((r) => r.room_type.toLowerCase() === type)
+        .sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
+
+      if (targetCount > matching.length) {
+        const floor = floorMap[type];
+        const baseNum = floor * 100;
+        const usedNums = new Set(Array.from(rooms.values()).map((r) => r.room_number));
+        let offset = 1;
+        let added = 0;
+        while (matching.length + added < targetCount) {
+          const candidate = String(baseNum + offset);
+          offset++;
+          if (usedNums.has(candidate)) continue;
+          usedNums.add(candidate);
+          const id = nextRoomId++;
+          rooms.set(id, {
+            room_id: id,
+            room_number: candidate,
+            room_type: label,
+            floor,
+            housekeeping_status: 'AVAILABLE'
+          });
+          added++;
+        }
+      } else if (targetCount < matching.length) {
+        let toRemove = matching.length - targetCount;
+        // Remove highest-numbered unoccupied rooms first (prefer AVAILABLE / NEEDS_CLEANING / MAINTENANCE over OCCUPIED)
+        const candidates = [...matching].reverse().filter((r) => r.housekeeping_status !== 'OCCUPIED');
+        for (const rm of candidates) {
+          if (toRemove <= 0) break;
+          rooms.delete(rm.room_id);
+          toRemove--;
+        }
+      }
+    }
+    return { ok: true };
   },
 
   async getAllBookings () {
@@ -364,7 +628,7 @@ const memoryStore = {
       if (excludeId !== null && b.id === Number(excludeId)) continue;
       if (String(b.type || '').toLowerCase() !== targetType) continue;
       const st = String(b.status || '').toUpperCase();
-      if (st !== 'PENDING' && st !== 'CONFIRMED') continue;
+      if (st !== 'PENDING' && st !== 'CONFIRMED' && st !== 'CHECKED_IN') continue;
       if (b.start < endDate && b.end > startDate) {
         count++;
       }
@@ -377,11 +641,17 @@ const memoryStore = {
     const record = {
       id,
       cid: Number(cid),
+      room_id: null,
+      room_number: null,
       status: 'PENDING',
       notes: '',
+      checked_in_at: null,
+      checked_out_at: null,
+      cancelled_at: null,
+      cancellation_reason: '',
       start,
       end,
-      type,
+      type: formatRoomTypeLabel(type),
       requirement,
       adults: Number(adults),
       children: Number(children),
@@ -392,7 +662,9 @@ const memoryStore = {
       base_amount: Number(base_amount),
       discount_amount: Number(discount_amount),
       tax_amount: Number(tax_amount),
+      extra_charges: 0,
       total_price: Number(total_price),
+      payment_status: 'UNPAID',
       booked_date
     };
     bookings.set(id, record);
@@ -404,11 +676,214 @@ const memoryStore = {
     return b ? String(b.status).toUpperCase() : null;
   },
 
-  async updateBookingStatus (id, status) {
+  async updateBookingStatus (id, status, reason = '') {
     const b = bookings.get(Number(id));
     if (!b) return false;
-    b.status = status;
+    const upper = String(status || '').toUpperCase();
+    b.status = upper;
+    if (upper === 'CANCELLED') {
+      b.cancelled_at = new Date().toISOString();
+      b.cancellation_reason = truncateUtf8Bytes(reason || '', 250);
+    }
     return true;
+  },
+
+  async checkInBooking (bookingId, roomId, notes = null, { allowEarly = false } = {}) {
+    const booking = bookings.get(Number(bookingId));
+    if (!booking) return { ok: false, error: 'Reservation not found.' };
+    if (String(booking.status).toUpperCase() !== 'CONFIRMED') {
+      return { ok: false, error: 'Only CONFIRMED reservations can be checked in.' };
+    }
+    const todayStr = dateToday(0);
+    if (booking.start && todayStr < booking.start && !allowEarly) {
+      return {
+        ok: false,
+        code: 'EARLY_CHECKIN',
+        error: `This reservation is scheduled to start on ${booking.start}. Confirm early check-in to proceed.`
+      };
+    }
+    const room = rooms.get(Number(roomId));
+    if (!room) return { ok: false, error: 'Selected room not found.' };
+    if (room.room_type.toLowerCase() !== String(booking.type).toLowerCase()) {
+      return { ok: false, error: `Room ${room.room_number} is a ${room.room_type} room, not ${booking.type}.` };
+    }
+    if (room.housekeeping_status !== 'AVAILABLE') {
+      return { ok: false, error: `Room ${room.room_number} is currently ${room.housekeeping_status} and cannot be assigned.` };
+    }
+
+    booking.status = 'CHECKED_IN';
+    booking.room_id = room.room_id;
+    booking.room_number = room.room_number;
+    booking.checked_in_at = new Date().toISOString();
+    if (notes !== null && String(notes).trim() !== '') {
+      booking.notes = truncateUtf8Bytes(String(notes).trim(), 500);
+    } else if (booking.start && todayStr < booking.start && !String(booking.notes || '').includes('Early check-in')) {
+      booking.notes = truncateUtf8Bytes(booking.notes ? `${booking.notes} | Early check-in` : 'Early check-in', 500);
+    }
+    room.housekeeping_status = 'OCCUPIED';
+    return { ok: true, booking: { ...booking }, early: Boolean(booking.start && todayStr < booking.start) };
+  },
+
+  async swapBookingRoom (bookingId, newRoomId, notes = null) {
+    const booking = bookings.get(Number(bookingId));
+    if (!booking) return { ok: false, error: 'Reservation not found.' };
+    if (String(booking.status).toUpperCase() !== 'CHECKED_IN') {
+      return { ok: false, error: 'Only CHECKED IN reservations can transfer rooms.' };
+    }
+    const newRoom = rooms.get(Number(newRoomId));
+    if (!newRoom) return { ok: false, error: 'Selected destination room not found.' };
+    if (Number(booking.room_id) === newRoom.room_id) {
+      return { ok: false, error: 'Guest is already assigned to that room.' };
+    }
+    if (newRoom.room_type.toLowerCase() !== String(booking.type).toLowerCase()) {
+      return { ok: false, error: `Room ${newRoom.room_number} is a ${newRoom.room_type} room, not ${booking.type}.` };
+    }
+    if (newRoom.housekeeping_status !== 'AVAILABLE') {
+      return { ok: false, error: `Room ${newRoom.room_number} is currently ${newRoom.housekeeping_status} and cannot be assigned.` };
+    }
+
+    const oldRoomNumber = booking.room_number || null;
+    if (booking.room_id) {
+      const oldRoom = rooms.get(Number(booking.room_id));
+      if (oldRoom) oldRoom.housekeeping_status = 'NEEDS_CLEANING';
+    }
+    newRoom.housekeeping_status = 'OCCUPIED';
+    booking.room_id = newRoom.room_id;
+    booking.room_number = newRoom.room_number;
+
+    const cleanNote = notes !== null ? String(notes).trim() : '';
+    const transferTag = oldRoomNumber
+      ? `Room transfer: ${oldRoomNumber} -> ${newRoom.room_number}`
+      : `Assigned Room ${newRoom.room_number}`;
+    const noteText = cleanNote ? `${transferTag} (${cleanNote})` : transferTag;
+    booking.notes = truncateUtf8Bytes(booking.notes ? `${booking.notes} | ${noteText}` : noteText, 500);
+    return { ok: true, booking: { ...booking }, oldRoomNumber, newRoomNumber: newRoom.room_number };
+  },
+
+  async checkOutBooking (bookingId, { extraCharges = 0, notes = null, paymentStatus = 'PAID', paymentMethod = 'CASH', transactionRef = '', paymentAmount = null } = {}) {
+    const booking = bookings.get(Number(bookingId));
+    if (!booking) return { ok: false, error: 'Reservation not found.' };
+    if (String(booking.status).toUpperCase() !== 'CHECKED_IN') {
+      return { ok: false, error: 'Only CHECKED IN reservations can be checked out.' };
+    }
+
+    const allowedPayStatuses = ['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'];
+    const safePayStatus = allowedPayStatuses.includes(String(paymentStatus || '').toUpperCase())
+      ? String(paymentStatus).toUpperCase()
+      : 'PAID';
+    const allowedMethods = ['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'];
+    const safeMethod = allowedMethods.includes(String(paymentMethod || '').toUpperCase())
+      ? String(paymentMethod).toUpperCase()
+      : 'CASH';
+    const safeExtra = Math.max(0, round2(Number(extraCharges || 0)));
+    const todayStr = dateToday(0);
+    let timing = 'ON_TIME';
+    if (booking.end && todayStr < booking.end) timing = 'EARLY';
+    else if (booking.end && todayStr > booking.end) timing = 'LATE';
+
+    const timingNote = timing === 'EARLY'
+      ? 'Early check-out'
+      : (timing === 'LATE' ? 'Late check-out' : '');
+    const cleanUserNote = notes !== null ? String(notes).trim() : '';
+    if (cleanUserNote) {
+      let merged = cleanUserNote;
+      if (timingNote && !merged.includes(timingNote)) {
+        merged = `${merged} | ${timingNote}`;
+      }
+      booking.notes = truncateUtf8Bytes(merged, 500);
+    } else if (timingNote && !String(booking.notes || '').includes(timingNote)) {
+      booking.notes = truncateUtf8Bytes(booking.notes ? `${booking.notes} | ${timingNote}` : timingNote, 500);
+    }
+
+    booking.status = 'CHECKED_OUT';
+    booking.checked_out_at = new Date().toISOString();
+    booking.payment_status = safePayStatus;
+    if (safeExtra > 0) {
+      booking.extra_charges = round2(Number(booking.extra_charges || 0) + safeExtra);
+      booking.total_price = round2(Number(booking.total_price || 0) + safeExtra);
+    }
+
+    let recordedPayment = null;
+    if (safePayStatus === 'PAID' || safePayStatus === 'PARTIAL' || safePayStatus === 'REFUNDED') {
+      const existingPaid = payments
+        .filter((p) => p.booking_id === booking.id && p.status === 'PAID')
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const dueAmount = Math.max(0, round2(Number(booking.total_price || 0) - existingPaid));
+      const amt = paymentAmount !== null && paymentAmount !== undefined && Number(paymentAmount) > 0
+        ? round2(Number(paymentAmount))
+        : (safePayStatus === 'PAID' ? dueAmount : 0);
+      if (amt > 0) {
+        recordedPayment = {
+          payment_id: nextPaymentId++,
+          booking_id: booking.id,
+          amount: amt,
+          method: safeMethod,
+          transaction_ref: truncateUtf8Bytes(String(transactionRef || '').trim(), 100),
+          status: safePayStatus === 'REFUNDED' ? 'REFUNDED' : 'PAID',
+          paid_at: new Date().toISOString()
+        };
+        payments.unshift(recordedPayment);
+      }
+    }
+
+    if (booking.room_id) {
+      const room = rooms.get(Number(booking.room_id));
+      if (room) room.housekeeping_status = 'NEEDS_CLEANING';
+    }
+    return { ok: true, booking: { ...booking }, timing, extraCharges: safeExtra, payment: recordedPayment };
+  },
+
+  async recordPayment ({ booking_id, amount, method = 'CASH', transaction_ref = '', status = 'PAID' }) {
+    const bid = Number(booking_id);
+    const booking = bookings.get(bid);
+    if (!booking) return { ok: false, error: 'Reservation not found.' };
+    const safeAmt = round2(Number(amount));
+    if (!Number.isFinite(safeAmt) || safeAmt <= 0 || safeAmt > 10000000) {
+      return { ok: false, error: 'Payment amount must be greater than 0.' };
+    }
+    const allowedMethods = ['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'];
+    const safeMethod = allowedMethods.includes(String(method || '').toUpperCase())
+      ? String(method).toUpperCase()
+      : 'CASH';
+    const allowedPayStatuses = ['PAID', 'PARTIAL', 'REFUNDED'];
+    const safeStatus = allowedPayStatuses.includes(String(status || '').toUpperCase())
+      ? String(status).toUpperCase()
+      : 'PAID';
+
+    const rec = {
+      payment_id: nextPaymentId++,
+      booking_id: bid,
+      amount: safeAmt,
+      method: safeMethod,
+      transaction_ref: truncateUtf8Bytes(String(transaction_ref || '').trim(), 100),
+      status: safeStatus,
+      paid_at: new Date().toISOString()
+    };
+    payments.unshift(rec);
+
+    const netPaid = payments
+      .filter((p) => p.booking_id === bid)
+      .reduce((sum, p) => sum + (p.status === 'REFUNDED' ? -Number(p.amount) : Number(p.amount)), 0);
+    if (safeStatus === 'REFUNDED' && netPaid <= 0) {
+      booking.payment_status = 'REFUNDED';
+    } else if (netPaid >= Number(booking.total_price || 0) - 0.01) {
+      booking.payment_status = 'PAID';
+    } else if (netPaid > 0) {
+      booking.payment_status = 'PARTIAL';
+    } else {
+      booking.payment_status = 'UNPAID';
+    }
+
+    return { ok: true, payment: { ...rec }, payment_status: booking.payment_status };
+  },
+
+  async getPaymentsByBookingId (bookingId) {
+    const bid = Number(bookingId);
+    return payments.filter((p) => p.booking_id === bid).map((p) => ({ ...p }));
+  },
+
+  async getAllPayments () {
+    return payments.map((p) => ({ ...p }));
   },
 
   async updateBookingNotes (id, notes) {
@@ -427,14 +902,19 @@ const memoryStore = {
     b.base_amount = Number(base_amount);
     b.discount_amount = Number(discount_amount);
     b.tax_amount = Number(tax_amount);
-    b.total_price = Number(total_price);
+    b.total_price = round2(Number(total_price) + Number(b.extra_charges || 0));
     return true;
   },
 
   async deleteBooking (id) {
     const bid = Number(id);
+    const existing = bookings.get(bid);
     const deleted = bookings.delete(bid);
     if (deleted) {
+      if (existing && existing.room_id && String(existing.status).toUpperCase() === 'CHECKED_IN') {
+        const rm = rooms.get(Number(existing.room_id));
+        if (rm) rm.housekeeping_status = 'NEEDS_CLEANING';
+      }
       for (const [rid, rv] of reviews.entries()) {
         if (rv.booking_id === bid) reviews.delete(rid);
       }
@@ -499,7 +979,7 @@ const memoryStore = {
       booking_id: bid,
       cid: Number(cid),
       guest_name: resolvedName,
-      room_type,
+      room_type: formatRoomTypeLabel(room_type),
       rating: Number(rating),
       title,
       comment,
@@ -564,12 +1044,18 @@ async function getAvailability (startDate, endDate, excludeBookingId = null) {
 
   const result = {};
   for (const [key, label] of [['deluxe', 'Deluxe'], ['double', 'Double'], ['single', 'Single']]) {
-    const booked = await active().countOverlappingBookings(label, startDate, endDate, excludeBookingId);
-    const total = Number(inventory[key] || 0);
+    const [booked, maintenanceCount] = await Promise.all([
+      active().countOverlappingBookings(label, startDate, endDate, excludeBookingId),
+      active().getMaintenanceRoomCountByType(label)
+    ]);
+    const configuredTotal = Number(inventory[key] || 0);
+    const operationalTotal = Math.max(0, configuredTotal - Number(maintenanceCount || 0));
     result[key] = {
-      total,
+      total: operationalTotal,
+      configuredTotal,
+      maintenance: Number(maintenanceCount || 0),
       booked,
-      available: Math.max(0, total - booked),
+      available: Math.max(0, operationalTotal - booked),
       price: Number(prices[key] || 0)
     };
   }
@@ -600,6 +1086,10 @@ module.exports = {
   getRoomPrices: (...a) => active().getRoomPrices(...a),
   getRoomInventory: (...a) => active().getRoomInventory(...a),
   getSettings: (...a) => active().getSettings(...a),
+  getRooms: (...a) => active().getRooms(...a),
+  getRoomById: (...a) => active().getRoomById(...a),
+  getMaintenanceRoomCountByType: (...a) => active().getMaintenanceRoomCountByType(...a),
+  updateRoomHousekeepingStatus: (...a) => active().updateRoomHousekeepingStatus(...a),
   setRoomConfig: (...a) => active().setRoomConfig(...a),
   getAllBookings: (...a) => active().getAllBookings(...a),
   getBookingsByCid: (...a) => active().getBookingsByCid(...a),
@@ -609,6 +1099,12 @@ module.exports = {
   createBooking: (...a) => active().createBooking(...a),
   getBookingStatus: (...a) => active().getBookingStatus(...a),
   updateBookingStatus: (...a) => active().updateBookingStatus(...a),
+  checkInBooking: (...a) => active().checkInBooking(...a),
+  swapBookingRoom: (...a) => active().swapBookingRoom(...a),
+  checkOutBooking: (...a) => active().checkOutBooking(...a),
+  recordPayment: (...a) => active().recordPayment(...a),
+  getPaymentsByBookingId: (...a) => active().getPaymentsByBookingId(...a),
+  getAllPayments: (...a) => active().getAllPayments(...a),
   updateBookingNotes: (...a) => active().updateBookingNotes(...a),
   updateBookingDates: (...a) => active().updateBookingDates(...a),
   deleteBooking: (...a) => active().deleteBooking(...a),

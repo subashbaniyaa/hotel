@@ -98,6 +98,7 @@
                         <th scope="col">Start Date</th>
                         <th scope="col">End Date</th>
                         <th scope="col">Room Type</th>
+                        <th scope="col">Room #</th>
                         <th scope="col">Requirements</th>
                         <th scope="col">Adults</th>
                         <th scope="col">Children</th>
@@ -124,6 +125,7 @@
                                 <td><%= v.start %></td>
                                 <td><%= v.end %></td>
                                 <td><%= v.type %></td>
+                                <td><% if (v.room_number) { %><span class="badge badge-primary">Room <%= v.room_number %></span><% } else { %><span class="text-muted">&mdash;</span><% } %></td>
                                 <td><%= v.requirement %></td>
                                 <td><%= Number(v.adults) %></td>
                                 <td><%= Number(v.children) %></td>
@@ -140,14 +142,19 @@
                                         data-start="<%= v.start %>"
                                         data-end="<%= v.end %>"
                                         data-type="<%= v.type %>"
+                                        data-room-number="<%= v.room_number || '' %>"
                                         data-nights="<%= Number(v.nights || 1) %>"
                                         data-adults="<%= Number(v.adults || 1) %>"
                                         data-children="<%= Number(v.children || 0) %>"
                                         data-base="<%= Number(v.base_amount || 0).toFixed(2) %>"
                                         data-discount="<%= Number(v.discount_amount || 0).toFixed(2) %>"
                                         data-tax="<%= Number(v.tax_amount || 0).toFixed(2) %>"
+                                        data-extra="<%= Number(v.extra_charges || 0).toFixed(2) %>"
                                         data-total="<%= Number(v.total_price || 0).toFixed(2) %>"
                                         data-status="<%= effStatus %>"
+                                        data-payment-status="<%= String(v.payment_status || 'UNPAID').toUpperCase() %>"
+                                        data-checked-in="<%= v.checked_in_at || '' %>"
+                                        data-checked-out="<%= v.checked_out_at || '' %>"
                                         data-booked="<%= v.booked_date || '' %>">
                                         Receipt
                                     </button>
@@ -196,8 +203,8 @@
             <div class="container-fluid px-3 px-md-4">
                 <div class="row" style="margin-top: -20px;">
                     <div class="col-md-12 text-center">
-                        <img src="image/booknow.png" alt="Hotel Heritage" class="img-fluid rounded mb-2"
-                            style="width: 260px; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
+                        <img src="image/booknow-heritage.png?v=3d" alt="Hotel Heritage 3D Resort View" class="img-fluid mb-3" referrerpolicy="no-referrer"
+                            style="width: 580px; max-width: 100%; height: auto; user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none;"
                             ondragstart="return false;" oncontextmenu="return false;" onclick="return false;">
                     </div>
                 </div>
@@ -248,30 +255,31 @@
         <div class="album py-5 bg-light">
             <div class="container-fluid px-3 px-md-4">
                 <% if (!isAdminSession) { %>
-                    <div class="card mb-4 box-shadow">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <h5 class="my-0 font-weight-normal">Check Room Availability</h5>
-                            <span class="text-muted font-weight-light" style="font-size: 0.95rem;">Select dates for live pricing</span>
+                    <div class="card mb-4 box-shadow border-0" style="background-color: #d4edda; border-radius: 10px; overflow: hidden;">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap border-0"
+                            style="background-color: #b2dfbe; border-bottom: 1px solid rgba(21, 71, 35, 0.14) !important;">
+                            <h5 class="my-0 font-weight-normal" style="color: #154723;"><i class="fas fa-calendar-check mr-2"></i>Check Room Availability</h5>
+                            <span class="font-weight-light" style="font-size: 0.95rem; color: #235c33;">Select dates for live pricing</span>
                         </div>
                         <div class="card-body">
                             <form id="availabilityCheckForm" class="form-row align-items-end">
                                 <div class="col-md-4 mb-2 mb-md-0">
-                                    <label for="availStart" class="text-muted font-weight-light mb-1" style="font-size: 0.95rem;">Check-in</label>
+                                    <label for="availStart" class="font-weight-light mb-1" style="font-size: 0.95rem; color: #235c33;">Check-in</label>
                                     <div class="input-group">
                                         <div class="input-group-prepend">
-                                            <span class="input-group-text"><i class="fas fa-calendar"></i></span>
+                                            <span class="input-group-text bg-white"><i class="fas fa-calendar text-muted"></i></span>
                                         </div>
-                                        <input type="date" class="form-control" id="availStart"
+                                        <input type="date" class="form-control bg-white" id="availStart"
                                             min="<%= minStartDate %>" value="<%= minStartDate %>" required>
                                     </div>
                                 </div>
                                 <div class="col-md-4 mb-2 mb-md-0">
-                                    <label for="availEnd" class="text-muted font-weight-light mb-1" style="font-size: 0.95rem;">Check-out</label>
+                                    <label for="availEnd" class="font-weight-light mb-1" style="font-size: 0.95rem; color: #235c33;">Check-out</label>
                                     <div class="input-group">
                                         <div class="input-group-prepend">
-                                            <span class="input-group-text"><i class="fas fa-calendar"></i></span>
+                                            <span class="input-group-text bg-white"><i class="fas fa-calendar text-muted"></i></span>
                                         </div>
-                                        <input type="date" class="form-control" id="availEnd"
+                                        <input type="date" class="form-control bg-white" id="availEnd"
                                             min="<%= minEndDate %>" value="<%= minEndDate %>" required>
                                     </div>
                                 </div>
@@ -495,7 +503,7 @@
                 </div>
             </div>
 
-            <section class="py-3" style="background-color: #d4edda; border-radius: 10px; margin: 15px 0;">
+            <section class="py-3" style="background-color: #f8d7da; border-radius: 10px; margin: 15px 0;">
                 <br>
                 <div class="container text-center">
                     <img src="image/offer.png" alt="Special Offer" width="50" height="50"
@@ -525,10 +533,11 @@
                         ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1)
                         : '0.0';
                 %>
-                <div class="card box-shadow">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
-                        <h5 class="my-0 font-weight-normal">Guest Reviews</h5>
-                        <span class="text-muted font-weight-light" style="font-size: 0.95rem;">
+                <div class="card box-shadow border-0" style="background-color: #e6dff5; border-radius: 10px; overflow: hidden;">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap border-0"
+                        style="background-color: #cfc2ea; border-bottom: 1px solid rgba(58, 43, 94, 0.14) !important;">
+                        <h5 class="my-0 font-weight-normal" style="color: #2f234d;">Guest Reviews</h5>
+                        <span class="font-weight-light" style="font-size: 0.95rem; color: #433566;">
                             <% if (reviewCount > 0) { %>
                                 <span class="text-warning mr-1" style="font-size: 0.85rem;">
                                     <% for (let s = 1; s <= 5; s++) { %>
@@ -541,7 +550,7 @@
                             <% } %>
                         </span>
                     </div>
-                    <div class="card-body pt-3 pb-1">
+                    <div class="card-body pt-3 pb-2">
                         <% if (reviewCount > 0) { %>
                             <div class="row">
                                 <% reviews.slice(0, 6).forEach(function (rv) { %>
@@ -553,19 +562,19 @@
                                                         <i class="<%= s <= Number(rv.rating) ? 'fas' : 'far' %> fa-star"></i>
                                                     <% } %>
                                                 </span>
-                                                <span class="text-muted font-weight-light" style="font-size: 0.85rem;">
+                                                <span class="font-weight-light" style="font-size: 0.85rem; color: #544575;">
                                                     <%= rv.room_type %> &middot; <%= rv.created_at ? String(rv.created_at).slice(0, 10) : '' %>
                                                 </span>
                                             </div>
-                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem;"><%= rv.title %></p>
-                                            <p class="text-muted font-weight-light mb-2" style="font-size: 0.95rem;"><%= rv.comment %></p>
-                                            <span class="text-muted font-weight-light" style="font-size: 0.85rem;">&mdash; <%= rv.guest_name %></span>
+                                            <p class="mb-1 font-weight-normal" style="font-size: 1rem; color: #2f234d;"><%= rv.title %></p>
+                                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #433566;"><%= rv.comment %></p>
+                                            <span class="font-weight-light" style="font-size: 0.85rem; color: #544575;">&mdash; <%= rv.guest_name %></span>
                                         </div>
                                     </div>
                                 <% }); %>
                             </div>
                         <% } else { %>
-                            <p class="text-muted font-weight-light mb-2" style="font-size: 0.95rem;">
+                            <p class="font-weight-light mb-2" style="font-size: 0.95rem; color: #433566;">
                                 No guest reviews yet. Reviews can be shared after check-out from your Bookings panel.
                             </p>
                         <% } %>
@@ -893,12 +902,17 @@
                             </button>
                         </div>
                         <div class="modal-body">
-                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
                                 <strong>Reservation #<span id="rcptId"></span></strong>
-                                <span class="badge badge-secondary" id="rcptStatus"></span>
+                                <div>
+                                    <span class="badge badge-secondary mr-1" id="rcptStatus"></span>
+                                    <span class="badge badge-secondary" id="rcptPaymentStatus"></span>
+                                </div>
                             </div>
                             <p class="small mb-1"><strong>Guest:</strong> <span id="rcptGuest"></span> (<span id="rcptEmail"></span>)</p>
                             <p class="small mb-1"><strong>Stay Period:</strong> <span id="rcptDates"></span> (<span id="rcptNights"></span> night(s))</p>
+                            <p class="small mb-1" id="rcptCheckedInRow" style="display:none;"><strong>Checked-In At:</strong> <span id="rcptCheckedIn"></span></p>
+                            <p class="small mb-1" id="rcptCheckedOutRow" style="display:none;"><strong>Checked-Out At:</strong> <span id="rcptCheckedOut"></span></p>
                             <p class="small mb-3"><strong>Room & Guests:</strong> <span id="rcptRoom"></span> · <span id="rcptGuests"></span></p>
                             <table class="table table-sm table-striped table-bordered mb-0">
                                 <thead class="thead-dark">
@@ -911,6 +925,7 @@
                                     <tr><td>Room Subtotal</td><td class="text-right">Rs. <span id="rcptBase"></span></td></tr>
                                     <tr><td>Discount</td><td class="text-right text-success">- Rs. <span id="rcptDiscount"></span></td></tr>
                                     <tr><td>Taxes</td><td class="text-right">Rs. <span id="rcptTax"></span></td></tr>
+                                    <tr id="rcptExtraRow" style="display:none;"><td>Extra / Late Check-out Charges</td><td class="text-right">Rs. <span id="rcptExtra"></span></td></tr>
                                     <tr><td>Total</td><td class="text-right">Rs. <span id="rcptTotal"></span></td></tr>
                                 </tbody>
                             </table>
@@ -1208,15 +1223,43 @@
                 const btn = $(this);
                 $('#rcptId').text(btn.attr('data-id') || '');
                 $('#rcptStatus').text(btn.attr('data-status') || '');
+                const payStatus = String(btn.attr('data-payment-status') || 'UNPAID').toUpperCase();
+                const payCls = payStatus === 'PAID'
+                    ? 'badge badge-success'
+                    : (payStatus === 'PARTIAL' ? 'badge badge-warning' : (payStatus === 'REFUNDED' ? 'badge badge-info' : 'badge badge-secondary'));
+                $('#rcptPaymentStatus').attr('class', payCls).text('Payment: ' + payStatus);
+                const checkedInAt = btn.attr('data-checked-in') || '';
+                const checkedOutAt = btn.attr('data-checked-out') || '';
+                if (checkedInAt) {
+                    $('#rcptCheckedIn').text(String(checkedInAt).replace('T', ' ').slice(0, 19));
+                    $('#rcptCheckedInRow').show();
+                } else {
+                    $('#rcptCheckedInRow').hide();
+                }
+                if (checkedOutAt) {
+                    $('#rcptCheckedOut').text(String(checkedOutAt).replace('T', ' ').slice(0, 19));
+                    $('#rcptCheckedOutRow').show();
+                } else {
+                    $('#rcptCheckedOutRow').hide();
+                }
                 $('#rcptGuest').text(btn.attr('data-guest') || '');
                 $('#rcptEmail').text(btn.attr('data-email') || '');
                 $('#rcptDates').text((btn.attr('data-start') || '') + ' to ' + (btn.attr('data-end') || ''));
                 $('#rcptNights').text(btn.attr('data-nights') || '1');
-                $('#rcptRoom').text(btn.attr('data-type') || '');
+                const rtype = btn.attr('data-type') || '';
+                const roomNum = btn.attr('data-room-number') || '';
+                const extraAmt = parseFloat(btn.attr('data-extra') || '0');
+                $('#rcptRoom').text(roomNum ? (rtype + ' (Room ' + roomNum + ')') : rtype);
                 $('#rcptGuests').text((btn.attr('data-adults') || '1') + ' adult(s), ' + (btn.attr('data-children') || '0') + ' child(ren)');
                 $('#rcptBase').text(btn.attr('data-base') || '0.00');
                 $('#rcptDiscount').text(btn.attr('data-discount') || '0.00');
                 $('#rcptTax').text(btn.attr('data-tax') || '0.00');
+                if (extraAmt > 0) {
+                    $('#rcptExtra').text(extraAmt.toFixed(2));
+                    $('#rcptExtraRow').show();
+                } else {
+                    $('#rcptExtraRow').hide();
+                }
                 $('#rcptTotal').text(btn.attr('data-total') || '0.00');
                 $('#rcptBooked').text(btn.attr('data-booked') || '—');
                 $('#receiptModal').modal('show');

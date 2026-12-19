@@ -1,0 +1,84 @@
+classDiagram
+    class Customer {
+        +int cid
+        +string fullname
+        +string email
+        +string phone
+        +int isadmin
+        +register()
+        +updateProfile()
+    }
+
+    class Booking {
+        +int id
+        +int cid
+        +int room_id
+        +string status
+        +timestamp checked_in_at
+        +timestamp checked_out_at
+        +effectiveStatus()
+    }
+
+    class Room {
+        +int room_id
+        +string room_number
+        +string room_type
+        +int floor
+        +string housekeeping_status
+        +updateHousekeepingStatus()
+    }
+
+    class Reservation {
+        +date start_date
+        +date end_date
+        +string room_type
+        +int adults
+        +int children
+        +diffDays()
+    }
+
+    class Pricing {
+        +int pricing_id
+        +int booking_id
+        +decimal extra_charges
+        +string payment_status
+        +decimal total_price
+        +calculateAmounts()
+    }
+
+    class RoomConfig {
+        +string room_type
+        +decimal price
+        +int total_rooms
+        +checkAvailability()
+    }
+
+    class Review {
+        +int review_id
+        +int booking_id
+        +int rating
+        +string title
+        +string comment
+    }
+
+    class Store {
+        +getAvailability()
+        +createBooking()
+        +checkInBooking()
+        +checkOutBooking()
+        +updateRoomHousekeepingStatus()
+    }
+
+    class Mailer {
+        +dispatchBookingEmail()
+    }
+
+    Booking <|-- Reservation : extends
+    Customer "1" --> "0..*" Booking : places
+    Room "1" --> "0..*" Booking : assigned
+    Booking "1" *-- "1" Pricing : has
+    Booking "1" --> "0..1" Review : receives
+    RoomConfig "1" --> "0..*" Room : configures
+    Store --> Booking : manages
+    Store --> Room : tracks
+    Mailer --> Booking : notifies

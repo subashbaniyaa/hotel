@@ -93,20 +93,21 @@ const cancelReservation = function () {
       return false;
     }
     actions.cancel().modalYesBtn.prop('disabled', false);
+    $('#cancelReasonInput').val('');
     actions.cancel().modalId.modal('show');
     actions.cancel().modalYesBtn.off('click').click(function (e) {
       e.preventDefault();
-      cancelAjaxRequest(getBookIdFromSelected());
+      cancelAjaxRequest(getBookIdFromSelected(), $('#cancelReasonInput').val());
     });
   });
 };
-const cancelAjaxRequest = function (selectedItems) {
+const cancelAjaxRequest = function (selectedItems, cancellationReason) {
   let btn = actions.cancel().modalYesBtn;
   btn.prop('disabled', true);
   $.ajax({
     url: 'app/admin/manage_reservation.php',
     type: 'post',
-    data: {item: selectedItems, cancel: true}
+    data: {item: selectedItems, cancel: true, cancellationReason: cancellationReason || ''}
   }).done(function (response) {
     actions.cancel().modalId.modal('hide');
     appendResponse(response);
@@ -146,7 +147,7 @@ const deleteReservationAjaxRequest = function (selectedItems) {
   }).done(function (response) {
     actions.deleteReservation().modalId.modal('hide');
     appendResponse(response);
-    if (String(response).indexOf('alert-warning') === -1 && String(response).indexOf('There must be an error') === -1) {
+    if (String(response).indexOf('alert-danger') === -1 && String(response).indexOf('alert-warning') === -1) {
       setTimeout(location.reload.bind(location), 2000);
     } else {
       btn.prop('disabled', false);
@@ -228,20 +229,22 @@ const viewRSVProws = {
         var val = this.value;
         var dt = $(viewRSVProws.tableId).DataTable();
         if (val === 'confirmed') {
-          dt.column(8).search('^CONFIRMED$', true, false).draw();
+          dt.column(9).search('^CONFIRMED$', true, false).draw();
         } else if (val === 'pending') {
-          dt.column(8).search('^PENDING$', true, false).draw();
+          dt.column(9).search('^PENDING$', true, false).draw();
         } else if (val === 'cancelled') {
-          dt.column(8).search('^CANCELLED$', true, false).draw();
+          dt.column(9).search('^CANCELLED$', true, false).draw();
         } else if (val === 'checked in') {
-          dt.column(8).search('^CHECKED IN$', true, false).draw();
+          dt.column(9).search('^CHECKED IN$', true, false).draw();
         } else if (val === 'checked out') {
-          dt.column(8).search('^CHECKED OUT$', true, false).draw();
+          dt.column(9).search('^CHECKED OUT$', true, false).draw();
         } else if (val === 'expired') {
-          dt.column(8).search('^EXPIRED$', true, false).draw();
+          dt.column(9).search('^EXPIRED$', true, false).draw();
+        } else if (val === 'revenue') {
+          dt.column(9).search('^(CONFIRMED|CHECKED IN|CHECKED OUT)$', true, false).draw();
         } else {
           // 'all' — just clear the search filter, never destroy the table
-          dt.column(8).search('').draw();
+          dt.column(9).search('').draw();
         }
       }
     });
@@ -286,7 +289,10 @@ $(document).ready(function () {
 
     activateAdminSection(tabTarget);
 
-    if (filter && filter !== 'all') {
+    if (filter === 'revenue') {
+      $('input[type=radio][name=viewOption]').prop('checked', false);
+      $('#reservationDataTable').DataTable().column(9).search('^(CONFIRMED|CHECKED IN|CHECKED OUT)$', true, false).draw();
+    } else if (filter && filter !== 'all') {
       var radio = $('input[type=radio][name=viewOption][value="' + filter + '"]');
       radio.prop('checked', true).trigger('change');
     } else if (filter === 'all') {
@@ -299,6 +305,8 @@ $(document).ready(function () {
   viewRSVProws.defaultConfig();
   viewRSVProws.main();
   $('#customerTable').DataTable();
+  $('#roomsTable').DataTable({ pageLength: 10 });
+  $('#paymentsTable').DataTable({ order: [[0, 'desc']] });
   $('#reviewsTable').DataTable();
   $('#emailsTable').DataTable();
 
@@ -315,14 +323,22 @@ $(document).ready(function () {
   cancelReservation();
   deleteReservation();
 
-  // Watch DataTable row selection — enable Add Note only when exactly 1 row is selected
-  // Bind directly on the table element (DataTables Select fires DOM events here)
+  // Watch DataTable row selection — enable Remark, Check In, and Check Out when 1 eligible row is selected
   $('#reservationDataTable').on('select.dt deselect.dt', function () {
-    var count = getSelectedItems().length;
+    var selected = getSelectedItems();
+    var count = selected.length;
     if (count === 1) {
+      var metaTd = selected.first().find('td').first();
+      var rawStatus = String(metaTd.attr('data-raw-status') || '').toUpperCase();
       $('#bulk-add-note').prop('disabled', false).attr('title', 'Add note to selected reservation');
+      $('#checkin-booking').prop('disabled', rawStatus !== 'CONFIRMED');
+      $('#swap-room-booking').prop('disabled', rawStatus !== 'CHECKED_IN');
+      $('#checkout-booking').prop('disabled', rawStatus !== 'CHECKED_IN');
     } else {
       $('#bulk-add-note').prop('disabled', true).attr('title', 'Select exactly 1 reservation to add a note');
+      $('#checkin-booking').prop('disabled', true);
+      $('#swap-room-booking').prop('disabled', true);
+      $('#checkout-booking').prop('disabled', true);
     }
   });
 
@@ -333,7 +349,7 @@ $(document).ready(function () {
       return; // button is disabled anyway, but guard just in case
     }
     var ids = getBookIdFromSelected();
-    var remarkCell = getSelectedItems().first().find('td').eq(8);
+    var remarkCell = getSelectedItems().first().find('td').eq(9);
     var currentNote = remarkCell.attr('data-note');
     if (currentNote === undefined) {
       currentNote = remarkCell.text().trim();
@@ -343,6 +359,356 @@ $(document).ready(function () {
     $('#notesBookingId').val(ids[0]);
     $('#notesTextarea').val(currentNote);
     $('#notesModal').modal('show');
+  });
+
+  // ---- FRONT-DESK: Check In ----
+  $('#checkin-booking').on('click', function () {
+    if (getSelectedItems().length !== 1) return;
+    var metaTd = getSelectedItems().first().find('td').first();
+    var bookingId = metaTd.attr('data-id');
+    var email = metaTd.attr('data-email') || '';
+    var rtype = metaTd.attr('data-type') || '';
+    var start = metaTd.attr('data-start') || '';
+    var end = metaTd.attr('data-end') || '';
+    var remarkCell = getSelectedItems().first().find('td').eq(9);
+    var currentNote = remarkCell.attr('data-note') || '';
+
+    $('#checkInModalAlert').empty();
+    $('#confirmCheckInBtn').prop('disabled', true);
+    $('#checkInBookingId').val(bookingId);
+    $('#checkInBookingNum').text(bookingId);
+    $('#checkInGuestEmail').text(email);
+    $('#checkInRoomType').text(rtype);
+    $('#checkInStayDates').text(start + ' to ' + end);
+    $('#checkInNotes').val(currentNote);
+    $('#checkInAllowEarly').prop('checked', false);
+
+    var nowCI = new Date();
+    var todayIsoCI = nowCI.getFullYear() + '-' + String(nowCI.getMonth() + 1).padStart(2, '0') + '-' + String(nowCI.getDate()).padStart(2, '0');
+    if (start && todayIsoCI < start) {
+      $('#checkInScheduledStart').text(start);
+      $('#checkInEarlyWarning').show();
+    } else {
+      $('#checkInEarlyWarning').hide();
+    }
+
+    $('#checkInRoomSelect').html('<option value="">Loading available rooms...</option>');
+    $('#checkInModal').modal('show');
+
+    $.getJSON('app/admin/available_rooms.php', { bookingId: bookingId })
+      .done(function (data) {
+        var select = $('#checkInRoomSelect').empty();
+        var avail = (data && data.availableRooms) || [];
+        if (avail.length === 0) {
+          select.append('<option value="">No clean available ' + $('<div>').text(rtype).html() + ' rooms</option>');
+          $('#checkInModalAlert').html(
+            '<div class="alert alert-warning alert-dismissible fade show" role="alert">' +
+            'No clean, available ' + $('<div>').text(rtype).html() + ' rooms are ready right now. ' +
+            '<a href="#housekeeping" class="alert-link goto-housekeeping-link">Open Housekeeping</a> to mark a room clean.' +
+            '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>'
+          );
+          $('#confirmCheckInBtn').prop('disabled', true);
+        } else {
+          avail.forEach(function (rm) {
+            select.append(
+              $('<option></option>')
+                .val(rm.room_id)
+                .text('Room ' + rm.room_number + ' (Floor ' + rm.floor + ' · ' + rm.room_type + ')')
+            );
+          });
+          $('#confirmCheckInBtn').prop('disabled', false);
+        }
+      })
+      .fail(function () {
+        $('#checkInRoomSelect').html('<option value="">Unable to load rooms</option>');
+        $('#checkInModalAlert').html(makeAlertHtml('Failed to load available rooms.', 'danger'));
+      });
+  });
+
+  $(document).on('click', '.goto-housekeeping-link', function (e) {
+    e.preventDefault();
+    $('#checkInModal').modal('hide');
+    activateAdminSection('#housekeeping');
+  });
+
+  $('#confirmCheckInBtn').on('click', function () {
+    var btn = $(this);
+    var bookingId = $('#checkInBookingId').val();
+    var roomId = $('#checkInRoomSelect').val();
+    var notes = $('#checkInNotes').val();
+    var allowEarly = $('#checkInAllowEarly').is(':checked');
+    if (!bookingId || !roomId) {
+      $('#checkInModalAlert').html(makeAlertHtml('Please select an available room to assign.', 'warning'));
+      return;
+    }
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/checkin_booking.php',
+      type: 'post',
+      data: { bookingId: bookingId, roomId: roomId, notes: notes, allowEarly: allowEarly ? 'true' : 'false' }
+    }).done(function (response) {
+      if (String(response).indexOf('alert-danger') === -1 && String(response).indexOf('alert-warning') === -1) {
+        $('#checkInModal').modal('hide');
+        appendResponse(response);
+        setTimeout(location.reload.bind(location), 1600);
+      } else {
+        $('#checkInModalAlert').html(response);
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#checkInModalAlert').html(makeAlertHtml('Network error while checking in.', 'danger'));
+    });
+  });
+
+  // ---- FRONT-DESK: Swap Room ----
+  $('#swap-room-booking').on('click', function () {
+    if (getSelectedItems().length !== 1) return;
+    var metaTd = getSelectedItems().first().find('td').first();
+    var bookingId = metaTd.attr('data-id');
+    var email = metaTd.attr('data-email') || '';
+    var rtype = metaTd.attr('data-type') || '';
+    var currentRoom = metaTd.attr('data-room-number') || 'Unassigned';
+
+    $('#swapRoomModalAlert').empty();
+    $('#confirmSwapRoomBtn').prop('disabled', true);
+    $('#swapBookingId').val(bookingId);
+    $('#swapBookingNum').text(bookingId);
+    $('#swapGuestEmail').text(email);
+    $('#swapRoomType').text(rtype);
+    $('#swapCurrentRoom').text(currentRoom !== 'Unassigned' ? ('Room ' + currentRoom) : 'Unassigned');
+    $('#swapRoomNotes').val('');
+    $('#swapNewRoomSelect').html('<option value="">Loading available rooms...</option>');
+    $('#swapRoomModal').modal('show');
+
+    $.getJSON('app/admin/available_rooms.php', { bookingId: bookingId })
+      .done(function (data) {
+        var select = $('#swapNewRoomSelect').empty();
+        var avail = ((data && data.availableRooms) || []).filter(function (rm) {
+          return String(rm.room_number) !== String(currentRoom);
+        });
+        if (avail.length === 0) {
+          select.append('<option value="">No other clean ' + $('<div>').text(rtype).html() + ' rooms available</option>');
+          $('#swapRoomModalAlert').html(makeAlertHtml('No other clean, available ' + rtype + ' rooms are ready for transfer right now.', 'warning'));
+          $('#confirmSwapRoomBtn').prop('disabled', true);
+        } else {
+          avail.forEach(function (rm) {
+            select.append(
+              $('<option></option>')
+                .val(rm.room_id)
+                .text('Room ' + rm.room_number + ' (Floor ' + rm.floor + ' · ' + rm.room_type + ')')
+            );
+          });
+          $('#confirmSwapRoomBtn').prop('disabled', false);
+        }
+      })
+      .fail(function () {
+        $('#swapNewRoomSelect').html('<option value="">Unable to load rooms</option>');
+        $('#swapRoomModalAlert').html(makeAlertHtml('Failed to load available rooms.', 'danger'));
+      });
+  });
+
+  $('#confirmSwapRoomBtn').on('click', function () {
+    var btn = $(this);
+    var bookingId = $('#swapBookingId').val();
+    var newRoomId = $('#swapNewRoomSelect').val();
+    var notes = $('#swapRoomNotes').val();
+    if (!bookingId || !newRoomId) {
+      $('#swapRoomModalAlert').html(makeAlertHtml('Please select a destination room.', 'warning'));
+      return;
+    }
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/swap_room.php',
+      type: 'post',
+      data: { bookingId: bookingId, newRoomId: newRoomId, notes: notes }
+    }).done(function (response) {
+      if (String(response).indexOf('alert-danger') === -1) {
+        $('#swapRoomModal').modal('hide');
+        appendResponse(response);
+        setTimeout(location.reload.bind(location), 1600);
+      } else {
+        $('#swapRoomModalAlert').html(response);
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#swapRoomModalAlert').html(makeAlertHtml('Network error while transferring room.', 'danger'));
+    });
+  });
+
+  // ---- FRONT-DESK: Check Out ----
+  function syncCheckOutPaymentFields () {
+    var status = $('#checkOutPaymentStatus').val();
+    if (status === 'UNPAID') {
+      $('#checkOutPaymentDetailsRow').hide();
+    } else {
+      $('#checkOutPaymentDetailsRow').show();
+    }
+  }
+
+  $('#checkOutPaymentStatus').on('change', syncCheckOutPaymentFields);
+  $('#checkOutExtraCharges').on('input change', function () {
+    var base = parseFloat($('#checkOutBaseTotal').val() || '0') || 0;
+    var extra = parseFloat($(this).val() || '0') || 0;
+    $('#checkOutPaymentAmount').val((base + extra).toFixed(2));
+  });
+
+  $('#checkout-booking').on('click', function () {
+    if (getSelectedItems().length !== 1) return;
+    var metaTd = getSelectedItems().first().find('td').first();
+    var bookingId = metaTd.attr('data-id');
+    var email = metaTd.attr('data-email') || '';
+    var end = metaTd.attr('data-end') || '';
+    var roomNum = metaTd.attr('data-room-number') || 'Unassigned';
+    var totalStr = metaTd.attr('data-total') || '0.00';
+    var payStatus = String(metaTd.attr('data-payment-status') || 'UNPAID').toUpperCase();
+    var remarkCell = getSelectedItems().first().find('td').eq(9);
+    var currentNote = remarkCell.attr('data-note') || '';
+
+    var now = new Date();
+    var todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    var timingHtml = '<span class="badge badge-success">On-Time Check-Out</span>';
+    if (end && todayIso < end) {
+      timingHtml = '<span class="badge badge-info">Early Check-Out (scheduled ' + $('<div>').text(end).html() + ')</span>';
+    } else if (end && todayIso > end) {
+      timingHtml = '<span class="badge badge-warning">Late Check-Out (scheduled ' + $('<div>').text(end).html() + ')</span>';
+    }
+
+    $('#checkOutModalAlert').empty();
+    $('#confirmCheckOutBtn').prop('disabled', false);
+    $('#checkOutBookingId').val(bookingId);
+    $('#checkOutBaseTotal').val(totalStr);
+    $('#checkOutBookingNum').text(bookingId);
+    $('#checkOutGuestEmail').text(email);
+    $('#checkOutRoomNum').text(roomNum !== 'Unassigned' ? ('Room ' + roomNum) : 'Unassigned');
+    $('#checkOutScheduledEnd').text(end);
+    $('#checkOutTimingBadge').html(timingHtml);
+    $('#checkOutExtraCharges').val('0');
+    $('#checkOutPaymentStatus').val(payStatus === 'REFUNDED' ? 'REFUNDED' : 'PAID');
+    $('#checkOutPaymentMethod').val('CASH');
+    $('#checkOutPaymentAmount').val(parseFloat(totalStr || '0').toFixed(2));
+    $('#checkOutTransactionRef').val('');
+    syncCheckOutPaymentFields();
+    $('#checkOutNotes').val(currentNote);
+    $('#checkOutModal').modal('show');
+  });
+
+  $('#confirmCheckOutBtn').on('click', function () {
+    var btn = $(this);
+    var bookingId = $('#checkOutBookingId').val();
+    var extraCharges = $('#checkOutExtraCharges').val();
+    var notes = $('#checkOutNotes').val();
+    var paymentStatus = $('#checkOutPaymentStatus').val();
+    var paymentMethod = $('#checkOutPaymentMethod').val();
+    var paymentAmount = $('#checkOutPaymentAmount').val();
+    var transactionRef = $('#checkOutTransactionRef').val();
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/checkout_booking.php',
+      type: 'post',
+      data: {
+        bookingId: bookingId,
+        extraCharges: extraCharges,
+        notes: notes,
+        paymentStatus: paymentStatus,
+        paymentMethod: paymentMethod,
+        paymentAmount: paymentAmount,
+        transactionRef: transactionRef
+      }
+    }).done(function (response) {
+      if (String(response).indexOf('alert-danger') === -1) {
+        $('#checkOutModal').modal('hide');
+        appendResponse(response);
+        setTimeout(location.reload.bind(location), 1600);
+      } else {
+        $('#checkOutModalAlert').html(response);
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#checkOutModalAlert').html(makeAlertHtml('Network error while checking out.', 'danger'));
+    });
+  });
+
+  // ---- PAYMENTS: Record Manual Payment ----
+  $('#openRecordPaymentBtn').on('click', function () {
+    $('#recordPaymentAlert').empty();
+    $('#confirmRecordPaymentBtn').prop('disabled', false);
+    var optTotal = $('#payBookingSelect option:selected').attr('data-total') || '0.00';
+    $('#payAmountInput').val(optTotal);
+    $('#payStatusSelect').val('PAID');
+    $('#payMethodSelect').val('CASH');
+    $('#payTxnRefInput').val('');
+    $('#recordPaymentModal').modal('show');
+  });
+
+  $('#payBookingSelect').on('change', function () {
+    var optTotal = $(this).find('option:selected').attr('data-total') || '0.00';
+    $('#payAmountInput').val(optTotal);
+  });
+
+  $('#confirmRecordPaymentBtn').on('click', function () {
+    var btn = $(this);
+    var bookingId = $('#payBookingSelect').val();
+    var amount = $('#payAmountInput').val();
+    var method = $('#payMethodSelect').val();
+    var status = $('#payStatusSelect').val();
+    var transactionRef = $('#payTxnRefInput').val();
+    if (!bookingId) {
+      $('#recordPaymentAlert').html(makeAlertHtml('Please select a reservation.', 'warning'));
+      return;
+    }
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/record_payment.php',
+      type: 'post',
+      data: {
+        bookingId: bookingId,
+        amount: amount,
+        method: method,
+        status: status,
+        transactionRef: transactionRef
+      }
+    }).done(function (response) {
+      if (String(response).indexOf('alert-danger') === -1) {
+        $('#recordPaymentModal').modal('hide');
+        $('#paymentsTableContainer').find('.alert').remove();
+        $('#paymentsTableContainer').prepend(response);
+        setTimeout(location.reload.bind(location), 1600);
+      } else {
+        $('#recordPaymentAlert').html(response);
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#recordPaymentAlert').html(makeAlertHtml('Network error while recording payment.', 'danger'));
+    });
+  });
+
+  // ---- HOUSEKEEPING: Update Room Status ----
+  $(document).on('click', '.hk-status-btn', function () {
+    var btn = $(this);
+    var roomId = btn.attr('data-room-id');
+    var status = btn.attr('data-status');
+    btn.prop('disabled', true);
+    $.ajax({
+      url: 'app/admin/manage_room_status.php',
+      type: 'post',
+      data: { roomId: roomId, housekeepingStatus: status }
+    }).done(function (response) {
+      $('#housekeepingContainer').find('.alert').remove();
+      $('#housekeepingContainer').prepend(response);
+      if (String(response).indexOf('alert-danger') === -1) {
+        setTimeout(location.reload.bind(location), 1400);
+      } else {
+        btn.prop('disabled', false);
+      }
+    }).fail(function () {
+      btn.prop('disabled', false);
+      $('#housekeepingContainer').find('.alert').remove();
+      $('#housekeepingContainer').prepend(makeAlertHtml('Network error while updating room status.', 'danger'));
+    });
   });
 
   // Save note button — single ID only (bulk removed)
@@ -367,9 +733,9 @@ $(document).ready(function () {
 
   // Save room prices, inventory, and pricing settings
   $('#savePricesBtn').on('click', function () {
-    let deluxe = parseInt($('#priceDeluxe').val(), 10);
-    let dbl = parseInt($('#priceDouble').val(), 10);
-    let single = parseInt($('#priceSingle').val(), 10);
+    let deluxe = parseFloat($('#priceDeluxe').val());
+    let dbl = parseFloat($('#priceDouble').val());
+    let single = parseFloat($('#priceSingle').val());
     let deluxeRooms = parseInt($('#roomsDeluxe').val(), 10);
     let doubleRooms = parseInt($('#roomsDouble').val(), 10);
     let singleRooms = parseInt($('#roomsSingle').val(), 10);

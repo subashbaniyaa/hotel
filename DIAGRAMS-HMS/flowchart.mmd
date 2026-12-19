@@ -1,0 +1,22 @@
+flowchart TD
+    Start([Start]) --> Visit[Open Hotel Heritage Web App]
+    Visit --> Auth{User Logged In?}
+    Auth -- No --> AuthChoice[Sign In or Register]
+    AuthChoice --> Role
+    Auth -- Yes --> Role{Is Admin?}
+
+    Role -- No: Customer --> CustMenu[Browse Rooms & Check Availability]
+    CustMenu --> Book[Create Reservation]
+    Book --> Calc[Calculate Discount & Tax, Save PENDING]
+    Calc --> Notify[Send Email Notification]
+    Notify --> CustManage[View Room #, Modify, Cancel, or Review]
+    CustManage --> Logout
+
+    Role -- Yes: Admin --> AdminDash[Open Admin Dashboard]
+    AdminDash --> AdminConfirm[Confirm Booking]
+    AdminConfirm --> CheckIn[Front-Desk Check-In: Assign Room #]
+    CheckIn --> CheckOut[Front-Desk Check-Out: Early/Late Fees]
+    CheckOut --> Housekeeping[Update Room State & Configure Rooms]
+    Housekeeping --> Logout
+
+    Logout([Sign Out / End])

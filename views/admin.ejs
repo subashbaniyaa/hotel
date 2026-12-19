@@ -85,6 +85,16 @@
                             <span><i class="fas fa-bed fa-fw mr-2 text-muted"></i>Rooms &amp; Pricing</span>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                           id="housekeeping-tab" data-toggle="tab" href="#housekeeping" role="tab" aria-controls="housekeeping" aria-selected="false">
+                            <span><i class="fas fa-door-open fa-fw mr-2 text-muted"></i>Housekeeping</span>
+                            <span class="text-muted small"><%= allRooms ? allRooms.length : 0 %></span>
+                        </a>
+                        <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                           id="payments-tab" data-toggle="tab" href="#payments" role="tab" aria-controls="payments" aria-selected="false">
+                            <span><i class="fas fa-receipt fa-fw mr-2 text-muted"></i>Payments</span>
+                            <span class="text-muted small"><%= allPayments ? allPayments.length : 0 %></span>
+                        </a>
+                        <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="reviews-tab" data-toggle="tab" href="#reviews" role="tab" aria-controls="reviews" aria-selected="false">
                             <span><i class="fas fa-star fa-fw mr-2 text-muted"></i>Guest Reviews</span>
                             <span class="text-muted small"><%= allReviews ? allReviews.length : 0 %></span>
@@ -118,8 +128,8 @@
                                                 <div class="text-muted small mb-1"><i class="fas fa-wallet mr-2 text-info"></i>Confirmed Revenue</div>
                                                 <h4 class="font-weight-normal mb-0">Rs. <%= Number(confirmedRevenue || 0).toFixed(2) %></h4>
                                             </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="confirmed">
-                                                <span>View Confirmed</span>
+                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#reservation" data-filter="revenue">
+                                                <span>View Active &amp; Completed</span>
                                                 <i class="fas fa-angle-right"></i>
                                             </a>
                                         </div>
@@ -195,11 +205,11 @@
                                     <div class="col-md-4 mb-3 mb-md-0">
                                         <div class="card box-shadow h-100 admin-kpi-card" style="border-top-color: #343a40;">
                                             <div class="card-body">
-                                                <div class="text-muted small mb-1"><i class="fas fa-bed mr-2"></i>Room Categories</div>
-                                                <h4 class="font-weight-normal mb-0">3</h4>
+                                                <div class="text-muted small mb-1"><i class="fas fa-door-open mr-2"></i>Rooms Available</div>
+                                                <h4 class="font-weight-normal mb-0"><%= availableRoomsCount %> / <%= allRooms ? allRooms.length : 0 %></h4>
                                             </div>
-                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#roomprices">
-                                                <span>Manage Pricing</span>
+                                            <a class="card-footer text-muted d-flex justify-content-between align-items-center small" href="#housekeeping">
+                                                <span>Manage Housekeeping</span>
                                                 <i class="fas fa-angle-right"></i>
                                             </a>
                                         </div>
@@ -253,6 +263,7 @@
                                         <th scope="col">Start</th>
                                         <th scope="col">End</th>
                                         <th scope="col">Type &amp; Duration</th>
+                                        <th scope="col">Room #</th>
                                         <th scope="col">Total</th>
                                         <th scope="col">Timestamp</th>
                                         <th scope="col">Status</th>
@@ -269,13 +280,33 @@
                                         %>
                                             <tr>
                                                 <th scope="row"><%= (k + 1) %></th>
-                                                <td class="text-hide p-0" data-id="<%= v.id %>"><%= v.id %></td>
+                                                <td class="text-hide p-0"
+                                                    data-id="<%= v.id %>"
+                                                    data-status="<%= effStatus %>"
+                                                    data-raw-status="<%= String(v.status || '').toUpperCase() %>"
+                                                    data-type="<%= v.type %>"
+                                                    data-email="<%= owner ? owner.email : '' %>"
+                                                    data-start="<%= v.start %>"
+                                                    data-end="<%= v.end %>"
+                                                    data-room-number="<%= v.room_number || '' %>"
+                                                    data-total="<%= Number(v.total_price || 0).toFixed(2) %>"
+                                                    data-payment-status="<%= String(v.payment_status || 'UNPAID').toUpperCase() %>"><%= v.id %></td>
                                                 <td><%= owner ? owner.email : '' %></td>
                                                 <td><%= v.start %></td>
                                                 <td><%= v.end %></td>
                                                 <td><%= v.type + nightsLabel %></td>
-                                                <td>Rs. <%= Number(v.total_price || 0).toFixed(2) %></td>
-                                                <td><%= v.timestamp ? formatTime12h(v.timestamp) : '—' %></td>
+                                                <td><% if (v.room_number) { %><span class="badge badge-dark">Room <%= v.room_number %></span><% } else { %><span class="text-muted small">—</span><% } %></td>
+                                                <td>
+                                                    <div>Rs. <%= Number(v.total_price || 0).toFixed(2) %></div>
+                                                    <% const paySt = String(v.payment_status || 'UNPAID').toUpperCase();
+                                                       const payCls = paySt === 'PAID' ? 'badge-success' : (paySt === 'PARTIAL' ? 'badge-warning' : (paySt === 'REFUNDED' ? 'badge-info' : 'badge-secondary')); %>
+                                                    <span class="badge <%= payCls %>"><%= paySt %></span>
+                                                </td>
+                                                <td class="small">
+                                                    <div><%= v.timestamp ? formatTime12h(v.timestamp) : '—' %></div>
+                                                    <% if (v.checked_in_at) { %><div class="text-primary">In: <%= String(v.checked_in_at).slice(0, 10) %> <%= formatTime12h(v.checked_in_at) %></div><% } %>
+                                                    <% if (v.checked_out_at) { %><div class="text-secondary">Out: <%= String(v.checked_out_at).slice(0, 10) %> <%= formatTime12h(v.checked_out_at) %></div><% } %>
+                                                </td>
                                                 <td><%= effStatus %></td>
                                                 <td data-note="<%= v.notes || '' %>" style="max-width:200px;word-wrap:break-word;white-space:normal;">
                                                     <% if (v.notes) { %><%= v.notes %><% } else { %><span class="text-muted small">NA</span><% } %>
@@ -288,14 +319,17 @@
                                 </div>
                                 <hr class="my-3">
                                 <div class="row align-items-center">
-                                    <div class="col-12 col-md-6 mb-2 mb-md-0">
+                                    <div class="col-12 col-lg-7 mb-2 mb-lg-0">
                                         <label class="text-muted small d-block mb-1">With selected:</label>
                                         <button type="button" id="confirm-booking" class="btn btn-outline-success btn-sm">Confirm</button>
+                                        <button type="button" id="checkin-booking" class="btn btn-outline-primary btn-sm" disabled title="Select 1 confirmed reservation to check in">Check In</button>
+                                        <button type="button" id="swap-room-booking" class="btn btn-outline-info btn-sm" disabled title="Select 1 checked-in reservation to transfer rooms">Swap Room</button>
+                                        <button type="button" id="checkout-booking" class="btn btn-outline-dark btn-sm" disabled title="Select 1 checked-in reservation to check out">Check Out</button>
                                         <button type="button" id="cancel-booking" class="btn btn-outline-danger btn-sm">Cancel</button>
                                         <button type="button" id="bulk-add-note" class="btn btn-outline-secondary btn-sm" disabled title="Select exactly 1 reservation to add a note">Remark</button>
                                         <button type="button" id="delete-booking" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash-alt"></i> Delete</button>
                                     </div>
-                                    <div class="col-12 col-md-6 text-md-right small">
+                                    <div class="col-12 col-lg-5 text-lg-right small">
                                         <span class="text-muted d-block mb-1">Filter by status:</span>
                                         <label class="mr-2 mb-0"><input type="radio" name="viewOption" value="all" checked>&nbsp;All</label>
                                         <label class="mr-2 mb-0"><input type="radio" name="viewOption" value="confirmed">&nbsp;Confirmed</label>
@@ -393,7 +427,7 @@
                                                         <div class="input-group-prepend">
                                                             <span class="input-group-text">Rs.</span>
                                                         </div>
-                                                        <input type="number" class="form-control" id="priceDeluxe" min="1" value="<%= roomPrices.deluxe %>">
+                                                        <input type="number" class="form-control" id="priceDeluxe" min="1" step="0.01" value="<%= roomPrices.deluxe %>">
                                                     </div>
                                                 </td>
                                                 <td>
@@ -407,7 +441,7 @@
                                                         <div class="input-group-prepend">
                                                             <span class="input-group-text">Rs.</span>
                                                         </div>
-                                                        <input type="number" class="form-control" id="priceDouble" min="1" value="<%= roomPrices.double %>">
+                                                        <input type="number" class="form-control" id="priceDouble" min="1" step="0.01" value="<%= roomPrices.double %>">
                                                     </div>
                                                 </td>
                                                 <td>
@@ -421,7 +455,7 @@
                                                         <div class="input-group-prepend">
                                                             <span class="input-group-text">Rs.</span>
                                                         </div>
-                                                        <input type="number" class="form-control" id="priceSingle" min="1" value="<%= roomPrices.single %>">
+                                                        <input type="number" class="form-control" id="priceSingle" min="1" step="0.01" value="<%= roomPrices.single %>">
                                                     </div>
                                                 </td>
                                                 <td>
@@ -467,6 +501,129 @@
                                     <button type="button" id="savePricesBtn" class="btn btn-primary">
                                         Update Prices &amp; Settings
                                     </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 4b: Room Assignment & Housekeeping -->
+                    <div class="tab-pane fade" id="housekeeping" role="tabpanel" aria-labelledby="housekeeping-tab">
+                        <div class="card box-shadow">
+                            <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap py-3">
+                                <h5 class="mb-0 font-weight-normal">Room Inventory &amp; Housekeeping</h5>
+                                <div class="small">
+                                    <span class="badge badge-success mr-1">Available: <%= availableRoomsCount %></span>
+                                    <span class="badge badge-primary mr-1">Occupied: <%= occupiedRoomsCount %></span>
+                                    <span class="badge badge-warning mr-1">Needs Cleaning: <%= cleaningRoomsCount %></span>
+                                    <span class="badge badge-secondary">Maintenance: <%= maintenanceRoomsCount %></span>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <div id="housekeepingContainer"></div>
+                                <div class="table-responsive">
+                                    <table id="roomsTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
+                                        <thead class="thead-dark">
+                                        <tr>
+                                            <th scope="col">Room #</th>
+                                            <th scope="col">Room Type</th>
+                                            <th scope="col">Floor</th>
+                                            <th scope="col">Housekeeping Status</th>
+                                            <th scope="col">Active Stay</th>
+                                            <th scope="col">Update Status</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <% if (allRooms && allRooms.length > 0) { %>
+                                            <% allRooms.forEach(function (rm) {
+                                                const hk = String(rm.housekeeping_status || 'AVAILABLE').toUpperCase();
+                                                const badgeCls = hk === 'AVAILABLE' ? 'badge-success' : (hk === 'OCCUPIED' ? 'badge-primary' : (hk === 'NEEDS_CLEANING' ? 'badge-warning' : 'badge-secondary'));
+                                                const activeB = rm.current_booking_id ? bookingMap.get(rm.current_booking_id) : null;
+                                                const activeCust = activeB ? customerMap.get(activeB.cid) : null;
+                                            %>
+                                            <tr>
+                                                <td><strong>Room <%= rm.room_number %></strong></td>
+                                                <td><%= rm.room_type %></td>
+                                                <td>Floor <%= rm.floor %></td>
+                                                <td><span class="badge <%= badgeCls %>"><%= hk.replace('_', ' ') %></span></td>
+                                                <td class="small">
+                                                    <% if (activeB) { %>
+                                                        #<%= activeB.id %> · <%= activeCust ? activeCust.fullname : 'Guest' %> (until <%= activeB.end %>)
+                                                    <% } else { %>
+                                                        <span class="text-muted">—</span>
+                                                    <% } %>
+                                                </td>
+                                                <td style="white-space: nowrap;">
+                                                    <% if (hk === 'OCCUPIED') { %>
+                                                        <span class="text-muted small">Check out guest in Reservations to release</span>
+                                                    <% } else { %>
+                                                        <% if (hk !== 'AVAILABLE') { %>
+                                                            <button type="button" class="btn btn-sm btn-outline-success hk-status-btn" data-room-id="<%= rm.room_id %>" data-status="AVAILABLE">Mark Clean</button>
+                                                        <% } %>
+                                                        <% if (hk !== 'NEEDS_CLEANING') { %>
+                                                            <button type="button" class="btn btn-sm btn-outline-warning hk-status-btn" data-room-id="<%= rm.room_id %>" data-status="NEEDS_CLEANING">Needs Cleaning</button>
+                                                        <% } %>
+                                                        <% if (hk !== 'MAINTENANCE') { %>
+                                                            <button type="button" class="btn btn-sm btn-outline-secondary hk-status-btn" data-room-id="<%= rm.room_id %>" data-status="MAINTENANCE">Maintenance</button>
+                                                        <% } %>
+                                                    <% } %>
+                                                </td>
+                                            </tr>
+                                            <% }); %>
+                                        <% } %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 4c: Payments Ledger -->
+                    <div class="tab-pane fade" id="payments" role="tabpanel" aria-labelledby="payments-tab">
+                        <div class="card box-shadow">
+                            <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap py-3">
+                                <h5 class="mb-0 font-weight-normal">Payments Ledger</h5>
+                                <button type="button" id="openRecordPaymentBtn" class="btn btn-outline-success btn-sm">
+                                    <i class="fas fa-plus mr-1"></i>Record Payment
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div id="paymentsTableContainer"></div>
+                                <div class="table-responsive">
+                                    <table id="paymentsTable" class="table table-striped table-bordered" cellspacing="0" width="100%">
+                                        <thead class="thead-dark">
+                                        <tr>
+                                            <th scope="col">ID</th>
+                                            <th scope="col">Booking #</th>
+                                            <th scope="col">Guest</th>
+                                            <th scope="col">Amount</th>
+                                            <th scope="col">Method</th>
+                                            <th scope="col">Reference</th>
+                                            <th scope="col">Status</th>
+                                            <th scope="col">Paid At</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <% if (allPayments && allPayments.length > 0) { %>
+                                            <% allPayments.forEach(function (pm) {
+                                                const pb = bookingMap.get(pm.booking_id);
+                                                const pc = pb ? customerMap.get(pb.cid) : null;
+                                                const pmSt = String(pm.status || 'PAID').toUpperCase();
+                                                const pmCls = pmSt === 'PAID' ? 'badge-success' : (pmSt === 'PARTIAL' ? 'badge-warning' : (pmSt === 'REFUNDED' ? 'badge-info' : 'badge-secondary'));
+                                            %>
+                                            <tr>
+                                                <td><%= pm.payment_id %></td>
+                                                <td>#<%= pm.booking_id %></td>
+                                                <td><%= pc ? (pc.fullname + ' (' + pc.email + ')') : '—' %></td>
+                                                <td>Rs. <%= Number(pm.amount || 0).toFixed(2) %></td>
+                                                <td><%= String(pm.method || 'CASH').replace('_', ' ') %></td>
+                                                <td><%= pm.transaction_ref || '—' %></td>
+                                                <td><span class="badge <%= pmCls %>"><%= pmSt %></span></td>
+                                                <td><%= pm.paid_at ? String(pm.paid_at).replace('T', ' ').slice(0, 19) : '—' %></td>
+                                            </tr>
+                                            <% }); %>
+                                        <% } %>
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
                         </div>
@@ -613,10 +770,218 @@
                 </div>
                 <div class="modal-body">
                     <p>Are you sure you want to <strong>cancel</strong> the selected reservation(s)?</p>
+                    <div class="form-group mb-0">
+                        <label for="cancelReasonInput" class="small">Cancellation Reason (optional)</label>
+                        <textarea class="form-control" id="cancelReasonInput" rows="2" maxlength="250" placeholder="e.g. Guest requested cancellation by phone"></textarea>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-warning" id="cancelTrue">Yes, Cancel</button>
                     <button type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Check-In Modal -->
+    <div class="modal fade" id="checkInModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-sign-in-alt mr-2"></i>Front-Desk Check-In — #<span id="checkInBookingNum"></span></h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="checkInModalAlert"></div>
+                    <input type="hidden" id="checkInBookingId">
+                    <p class="small mb-2"><strong>Guest:</strong> <span id="checkInGuestEmail"></span></p>
+                    <p class="small mb-3"><strong>Room Type:</strong> <span id="checkInRoomType"></span> · <strong>Stay:</strong> <span id="checkInStayDates"></span></p>
+                    <div id="checkInEarlyWarning" class="alert alert-warning py-2 small" style="display:none;">
+                        <div><strong>Early Check-In:</strong> Scheduled arrival is <span id="checkInScheduledStart"></span>.</div>
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" id="checkInAllowEarly">
+                            <label class="form-check-label" for="checkInAllowEarly">Approve early check-in override</label>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="checkInRoomSelect">Assign Physical Room <span class="text-danger">*</span></label>
+                        <select class="form-control" id="checkInRoomSelect" required></select>
+                        <small class="form-text text-muted">Only clean, available rooms matching this category can be assigned.</small>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label for="checkInNotes">Front-Desk Check-In Note (optional)</label>
+                        <textarea class="form-control" id="checkInNotes" rows="2" maxlength="500" placeholder="e.g. Keycard issued, ID verified..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" id="confirmCheckInBtn">Complete Check-In</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Swap Room Modal -->
+    <div class="modal fade" id="swapRoomModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-info text-white">
+                    <h5 class="modal-title"><i class="fas fa-exchange-alt mr-2"></i>Transfer / Swap Room — #<span id="swapBookingNum"></span></h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="swapRoomModalAlert"></div>
+                    <input type="hidden" id="swapBookingId">
+                    <p class="small mb-2"><strong>Guest:</strong> <span id="swapGuestEmail"></span></p>
+                    <p class="small mb-3"><strong>Current Room:</strong> <span id="swapCurrentRoom"></span> (<span id="swapRoomType"></span>)</p>
+                    <div class="form-group">
+                        <label for="swapNewRoomSelect">Transfer To Room <span class="text-danger">*</span></label>
+                        <select class="form-control" id="swapNewRoomSelect" required></select>
+                        <small class="form-text text-muted">The previous room will be marked as Needs Cleaning automatically.</small>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label for="swapRoomNotes">Transfer Note (optional)</label>
+                        <textarea class="form-control" id="swapRoomNotes" rows="2" maxlength="500" placeholder="e.g. AC issue, guest requested quieter floor..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-info" id="confirmSwapRoomBtn">Confirm Transfer</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Check-Out Modal -->
+    <div class="modal fade" id="checkOutModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title"><i class="fas fa-sign-out-alt mr-2"></i>Front-Desk Check-Out — #<span id="checkOutBookingNum"></span></h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="checkOutModalAlert"></div>
+                    <input type="hidden" id="checkOutBookingId">
+                    <input type="hidden" id="checkOutBaseTotal">
+                    <p class="small mb-1"><strong>Guest:</strong> <span id="checkOutGuestEmail"></span></p>
+                    <p class="small mb-2"><strong>Room:</strong> <span id="checkOutRoomNum"></span> · <strong>Scheduled Check-out:</strong> <span id="checkOutScheduledEnd"></span></p>
+                    <div id="checkOutTimingBadge" class="mb-3"></div>
+                    <div class="form-group">
+                        <label for="checkOutExtraCharges">Late Check-Out / Extra Charges (Rs.)</label>
+                        <input type="number" class="form-control" id="checkOutExtraCharges" min="0" max="1000000" step="0.01" value="0">
+                        <small class="form-text text-muted">Added to the reservation total if applicable; leave 0 for standard check-out.</small>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-6">
+                            <label for="checkOutPaymentStatus">Payment Status</label>
+                            <select class="form-control" id="checkOutPaymentStatus">
+                                <option value="PAID">PAID</option>
+                                <option value="PARTIAL">PARTIAL</option>
+                                <option value="UNPAID">UNPAID</option>
+                                <option value="REFUNDED">REFUNDED</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-6">
+                            <label for="checkOutPaymentMethod">Method</label>
+                            <select class="form-control" id="checkOutPaymentMethod">
+                                <option value="CASH">Cash</option>
+                                <option value="CARD">Card</option>
+                                <option value="ESEWA">eSewa</option>
+                                <option value="KHALTI">Khalti</option>
+                                <option value="BANK_TRANSFER">Bank Transfer</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row" id="checkOutPaymentDetailsRow">
+                        <div class="form-group col-6">
+                            <label for="checkOutPaymentAmount">Amount Collected (Rs.)</label>
+                            <input type="number" class="form-control" id="checkOutPaymentAmount" min="0" max="10000000" step="0.01" value="0">
+                        </div>
+                        <div class="form-group col-6">
+                            <label for="checkOutTransactionRef">Ref # (optional)</label>
+                            <input type="text" class="form-control" id="checkOutTransactionRef" maxlength="100" placeholder="Txn / receipt ref">
+                        </div>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label for="checkOutNotes">Check-Out Remark (optional)</label>
+                        <textarea class="form-control" id="checkOutNotes" rows="2" maxlength="500" placeholder="e.g. Keys returned, room ready for housekeeping..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-dark" id="confirmCheckOutBtn">Complete Check-Out</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Record Payment Modal -->
+    <div class="modal fade" id="recordPaymentModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="fas fa-receipt mr-2"></i>Record Payment</h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="recordPaymentAlert"></div>
+                    <div class="form-group">
+                        <label for="payBookingSelect">Reservation <span class="text-danger">*</span></label>
+                        <select class="form-control" id="payBookingSelect">
+                            <% if (allBookings && allBookings.length > 0) { %>
+                                <% allBookings.forEach(function (b) {
+                                    const own = customerMap.get(b.cid);
+                                %>
+                                <option value="<%= b.id %>" data-total="<%= Number(b.total_price || 0).toFixed(2) %>">
+                                    #<%= b.id %> — <%= own ? own.fullname : 'Guest' %> (<%= b.type %>, Rs. <%= Number(b.total_price || 0).toFixed(2) %>, <%= String(b.payment_status || 'UNPAID').toUpperCase() %>)
+                                </option>
+                                <% }); %>
+                            <% } %>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-6">
+                            <label for="payAmountInput">Amount (Rs.) <span class="text-danger">*</span></label>
+                            <input type="number" class="form-control" id="payAmountInput" min="0.01" max="10000000" step="0.01" value="0">
+                        </div>
+                        <div class="form-group col-6">
+                            <label for="payStatusSelect">Payment Entry Type</label>
+                            <select class="form-control" id="payStatusSelect">
+                                <option value="PAID">PAID</option>
+                                <option value="PARTIAL">PARTIAL</option>
+                                <option value="REFUNDED">REFUNDED</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-6 mb-0">
+                            <label for="payMethodSelect">Method</label>
+                            <select class="form-control" id="payMethodSelect">
+                                <option value="CASH">Cash</option>
+                                <option value="CARD">Card</option>
+                                <option value="ESEWA">eSewa</option>
+                                <option value="KHALTI">Khalti</option>
+                                <option value="BANK_TRANSFER">Bank Transfer</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-6 mb-0">
+                            <label for="payTxnRefInput">Transaction Ref (optional)</label>
+                            <input type="text" class="form-control" id="payTxnRefInput" maxlength="100" placeholder="Txn / receipt ref">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-success" id="confirmRecordPaymentBtn">Save Payment</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
                 </div>
             </div>
         </div>

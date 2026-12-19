@@ -30,15 +30,17 @@ function getTransporter () {
 function buildBookingEmailContent (eventType, { customer, booking }) {
   const guestName = customer && customer.fullname ? customer.fullname : 'Guest';
   const id = booking.id;
+  const roomLine = booking.room_number ? `Assigned Room: Room ${booking.room_number}` : null;
   const staySummary = [
     `Reservation ID: #${id}`,
     `Room Type: ${booking.type}`,
+    roomLine,
     `Check-in: ${booking.start} (from 3:00 PM)`,
     `Check-out: ${booking.end}`,
     `Duration: ${booking.nights} night(s)`,
     `Guests: ${booking.adults} adult(s), ${booking.children || 0} child(ren)`,
     `Total Amount: Rs. ${Number(booking.total_price || 0).toFixed(2)}`
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   switch (eventType) {
     case 'BOOKING_CREATED':
@@ -60,6 +62,26 @@ function buildBookingEmailContent (eventType, { customer, booking }) {
           `${staySummary}\n\n` +
           `Check-in begins at 3:00 PM. If you plan a late arrival, please let us know at info@hotelheritage.com or +977-9-876543210.\n\n` +
           `We look forward to welcoming you!\nHotel Heritage\nTinkune, Kathmandu`
+      };
+    case 'BOOKING_CHECKED_IN':
+      return {
+        subject: `Hotel Heritage — Welcome! Checked In (Reservation #${id})`,
+        body:
+          `Dear ${guestName},\n\n` +
+          `Welcome to Hotel Heritage! You have been checked in at our front desk.\n\n` +
+          `${staySummary}\n\n` +
+          `We hope you enjoy a comfortable stay. Reach out to our front desk anytime if you need assistance.\n\n` +
+          `Warm regards,\nHotel Heritage\nTinkune, Kathmandu`
+      };
+    case 'BOOKING_CHECKED_OUT':
+      return {
+        subject: `Hotel Heritage — Thank You for Staying With Us (Reservation #${id})`,
+        body:
+          `Dear ${guestName},\n\n` +
+          `You have checked out from Hotel Heritage. Thank you for choosing to stay with us!\n\n` +
+          `${staySummary}\n\n` +
+          `We would love to hear about your experience — you can share a post-stay review anytime from "View my bookings".\n\n` +
+          `Warm regards,\nHotel Heritage\nTinkune, Kathmandu`
       };
     case 'BOOKING_CANCELLED':
       return {

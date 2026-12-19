@@ -1,7 +1,7 @@
 'use strict';
 
 const oracledb = require('oracledb');
-const { truncateUtf8Bytes } = require('../helpers');
+const { truncateUtf8Bytes, formatRoomTypeLabel, round2, dateToday } = require('../helpers');
 
 oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
 oracledb.autoCommit = true;
@@ -26,7 +26,6 @@ async function initOraclePool () {
     poolIncrement: 1
   });
 
-  // Quick verification query
   const conn = await pool.getConnection();
   try {
     await conn.execute('SELECT 1 FROM dual');
@@ -64,7 +63,21 @@ function mapCustomerRow (row) {
     email: row.EMAIL,
     password: row.PASSWORD,
     phone: row.PHONE || '',
-    isadmin: Number(row.ISADMIN || 0)
+    isadmin: Number(row.ISADMIN || 0),
+    is_verified: Number(row.IS_VERIFIED || 0),
+    created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
+  };
+}
+
+function mapRoomRow (row) {
+  if (!row) return null;
+  return {
+    room_id: Number(row.ROOM_ID),
+    room_number: row.ROOM_NUMBER,
+    room_type: formatRoomTypeLabel(row.ROOM_TYPE),
+    floor: Number(row.FLOOR || 1),
+    housekeeping_status: String(row.HOUSEKEEPING_STATUS || 'AVAILABLE').toUpperCase(),
+    current_booking_id: row.CURRENT_BOOKING_ID != null ? Number(row.CURRENT_BOOKING_ID) : null
   };
 }
 
@@ -73,11 +86,17 @@ function mapBookingRow (row) {
   return {
     id: Number(row.ID),
     cid: Number(row.CID),
+    room_id: row.ROOM_ID != null ? Number(row.ROOM_ID) : null,
+    room_number: row.ROOM_NUMBER || null,
     status: String(row.STATUS || 'PENDING').toUpperCase(),
     notes: row.NOTES || '',
+    checked_in_at: row.CHECKED_IN_AT instanceof Date ? row.CHECKED_IN_AT.toISOString() : (row.CHECKED_IN_AT ? String(row.CHECKED_IN_AT) : null),
+    checked_out_at: row.CHECKED_OUT_AT instanceof Date ? row.CHECKED_OUT_AT.toISOString() : (row.CHECKED_OUT_AT ? String(row.CHECKED_OUT_AT) : null),
+    cancelled_at: row.CANCELLED_AT instanceof Date ? row.CANCELLED_AT.toISOString() : (row.CANCELLED_AT ? String(row.CANCELLED_AT) : null),
+    cancellation_reason: row.CANCELLATION_REASON || '',
     start: row.START_DATE,
     end: row.END_DATE,
-    type: row.ROOM_TYPE,
+    type: formatRoomTypeLabel(row.ROOM_TYPE),
     requirement: row.REQUIREMENT || 'no preference',
     adults: Number(row.ADULTS || 1),
     children: Number(row.CHILDREN || 0),
@@ -88,18 +107,25 @@ function mapBookingRow (row) {
     base_amount: Number(row.BASE_AMOUNT || 0),
     discount_amount: Number(row.DISCOUNT_AMOUNT || 0),
     tax_amount: Number(row.TAX_AMOUNT || 0),
+    extra_charges: Number(row.EXTRA_CHARGES || 0),
     total_price: Number(row.TOTAL_PRICE || 0),
+    payment_status: String(row.PAYMENT_STATUS || 'UNPAID').toUpperCase(),
     booked_date: row.BOOKED_DATE || ''
   };
 }
 
 const BOOKING_JOIN_SELECT = `
   SELECT
-    b.id, b.cid, b.status, b.notes,
-    r.start_date, r.end_date, r.room_type, r.requirement,
+    b.id, b.cid, b.room_id, rm.room_number, b.status, b.notes,
+    b.checked_in_at, b.checked_out_at, b.cancelled_at, b.cancellation_reason,
+    TO_CHAR(r.start_date, 'YYYY-MM-DD') AS start_date,
+    TO_CHAR(r.end_date, 'YYYY-MM-DD') AS end_date,
+    r.room_type, r.requirement,
     r.adults, r.children, r.requests, r.created_at, r.hash,
-    p.nights, p.base_amount, p.discount_amount, p.tax_amount, p.total_price, p.booked_date
+    p.nights, p.base_amount, p.discount_amount, p.tax_amount, p.extra_charges,
+    p.total_price, p.payment_status, p.booked_date
   FROM booking b
+  LEFT JOIN rooms rm ON rm.room_id = b.room_id
   LEFT JOIN reservation r ON r.id = b.id
   LEFT JOIN pricing p ON p.booking_id = b.id
 `;
@@ -108,7 +134,7 @@ const oracleStore = {
   async findCustomerByEmail (email) {
     return withConnection(async (conn) => {
       const res = await conn.execute(
-        'SELECT cid, fullname, email, password, phone, isadmin FROM customer WHERE LOWER(email) = LOWER(:email)',
+        'SELECT cid, fullname, email, password, phone, isadmin, is_verified, created_at FROM customer WHERE LOWER(email) = LOWER(:email)',
         { email: String(email || '').trim() }
       );
       return mapCustomerRow(res.rows[0]);
@@ -118,7 +144,7 @@ const oracleStore = {
   async findCustomerByCid (cid) {
     return withConnection(async (conn) => {
       const res = await conn.execute(
-        'SELECT cid, fullname, email, password, phone, isadmin FROM customer WHERE cid = :cid',
+        'SELECT cid, fullname, email, password, phone, isadmin, is_verified, created_at FROM customer WHERE cid = :cid',
         { cid: Number(cid) }
       );
       return mapCustomerRow(res.rows[0]);
@@ -128,7 +154,7 @@ const oracleStore = {
   async getAllCustomers () {
     return withConnection(async (conn) => {
       const res = await conn.execute(
-        'SELECT cid, fullname, email, password, phone, isadmin FROM customer ORDER BY cid ASC'
+        'SELECT cid, fullname, email, password, phone, isadmin, is_verified, created_at FROM customer ORDER BY cid ASC'
       );
       return res.rows.map(mapCustomerRow);
     });
@@ -136,7 +162,7 @@ const oracleStore = {
 
   async createCustomer ({ fullname, email, passwordHash, phone = '', isadmin = 0 }) {
     const safeName = truncateUtf8Bytes(fullname, 100);
-    const safeEmail = truncateUtf8Bytes(email, 50);
+    const safeEmail = truncateUtf8Bytes(email, 120);
     const safePhone = truncateUtf8Bytes(phone || '', 25);
     return withConnection(async (conn) => {
       const res = await conn.execute(
@@ -158,7 +184,9 @@ const oracleStore = {
         email: safeEmail,
         password: passwordHash,
         phone: safePhone,
-        isadmin: isadmin ? 1 : 0
+        isadmin: isadmin ? 1 : 0,
+        is_verified: 0,
+        created_at: new Date().toISOString()
       };
     });
   },
@@ -236,9 +264,108 @@ const oracleStore = {
     });
   },
 
+  async getRooms () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT r.room_id, r.room_number, r.room_type, r.floor, r.housekeeping_status,
+                (SELECT MAX(b.id) FROM booking b WHERE b.room_id = r.room_id AND UPPER(b.status) = 'CHECKED_IN') AS current_booking_id
+         FROM rooms r
+         ORDER BY r.room_number ASC`
+      );
+      return res.rows.map(mapRoomRow)
+        .sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
+    });
+  },
+
+  async getRoomById (roomId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT r.room_id, r.room_number, r.room_type, r.floor, r.housekeeping_status,
+                (SELECT MAX(b.id) FROM booking b WHERE b.room_id = r.room_id AND UPPER(b.status) = 'CHECKED_IN') AS current_booking_id
+         FROM rooms r
+         WHERE r.room_id = :roomId`,
+        { roomId: Number(roomId) }
+      );
+      return mapRoomRow(res.rows[0]);
+    });
+  },
+
+  async getMaintenanceRoomCountByType (roomType) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT COUNT(*) AS CNT FROM rooms WHERE LOWER(room_type) = LOWER(:roomType) AND UPPER(housekeeping_status) = 'MAINTENANCE'`,
+        { roomType: String(roomType || '').toLowerCase() }
+      );
+      return Number(res.rows[0].CNT || 0);
+    });
+  },
+
+  async updateRoomHousekeepingStatus (roomId, housekeepingStatus) {
+    const nextStatus = String(housekeepingStatus || '').toUpperCase().trim();
+    if (!['AVAILABLE', 'NEEDS_CLEANING', 'MAINTENANCE'].includes(nextStatus)) {
+      return { ok: false, error: 'Invalid housekeeping status.' };
+    }
+    return withConnection(async (conn) => {
+      const roomRes = await conn.execute(
+        'SELECT room_id, room_number, housekeeping_status FROM rooms WHERE room_id = :roomId',
+        { roomId: Number(roomId) }
+      );
+      const room = roomRes.rows[0];
+      if (!room) return { ok: false, error: 'Room not found.' };
+
+      const activeRes = await conn.execute(
+        `SELECT COUNT(*) AS CNT FROM booking WHERE room_id = :roomId AND UPPER(status) = 'CHECKED_IN'`,
+        { roomId: Number(roomId) }
+      );
+      if (Number(activeRes.rows[0].CNT || 0) > 0) {
+        return { ok: false, error: `Room ${room.ROOM_NUMBER} is currently occupied by a checked-in guest. Check out the guest first.` };
+      }
+
+      await conn.execute(
+        'UPDATE rooms SET housekeeping_status = :status WHERE room_id = :roomId',
+        { status: nextStatus, roomId: Number(roomId) }
+      );
+      return { ok: true, room_number: room.ROOM_NUMBER, housekeeping_status: nextStatus };
+    });
+  },
+
   async setRoomConfig ({ prices, inventory, settings }) {
     return withConnection(async (conn) => {
       try {
+        const floorMap = { single: 1, double: 2, deluxe: 3 };
+        const occRes = await conn.execute(
+          `SELECT LOWER(r.room_type) AS ROOM_TYPE, COUNT(*) AS CNT
+           FROM booking b
+           JOIN rooms r ON r.room_id = b.room_id
+           WHERE UPPER(b.status) = 'CHECKED_IN'
+           GROUP BY LOWER(r.room_type)`,
+          {},
+          { autoCommit: false }
+        );
+        const occupiedByType = new Map();
+        for (const row of occRes.rows) {
+          occupiedByType.set(String(row.ROOM_TYPE).toLowerCase(), Number(row.CNT || 0));
+        }
+
+        for (const type of ['deluxe', 'double', 'single']) {
+          const targetCount = Number(inventory[type]);
+          const occ = occupiedByType.get(type) || 0;
+          if (targetCount < occ) {
+            await conn.rollback();
+            return {
+              ok: false,
+              error: `Cannot reduce ${formatRoomTypeLabel(type)} rooms to ${targetCount} while ${occ} room(s) are currently occupied.`
+            };
+          }
+        }
+
+        const allRoomsRes = await conn.execute(
+          'SELECT room_id, room_number, LOWER(room_type) AS ROOM_TYPE, UPPER(housekeeping_status) AS HK_STATUS FROM rooms',
+          {},
+          { autoCommit: false }
+        );
+        const usedNums = new Set(allRoomsRes.rows.map((r) => String(r.ROOM_NUMBER)));
+
         for (const type of ['deluxe', 'double', 'single']) {
           await conn.execute(
             `MERGE INTO room_prices t
@@ -248,11 +375,49 @@ const oracleStore = {
              WHEN NOT MATCHED THEN INSERT (room_type, price, total_rooms) VALUES (s.room_type, s.price, s.total_rooms)`,
             {
               roomType: type,
-              price: Number(prices[type]),
+              price: round2(Number(prices[type])),
               totalRooms: Number(inventory[type])
             },
             { autoCommit: false }
           );
+
+          const matching = allRoomsRes.rows
+            .filter((r) => String(r.ROOM_TYPE).toLowerCase() === type)
+            .sort((a, b) => String(a.ROOM_NUMBER).localeCompare(String(b.ROOM_NUMBER), undefined, { numeric: true }));
+          const currentCount = matching.length;
+          const targetCount = Number(inventory[type]);
+          const floor = floorMap[type];
+
+          if (targetCount > currentCount) {
+            const baseNum = floor * 100;
+            let offset = 1;
+            let added = 0;
+            while (currentCount + added < targetCount) {
+              const candidate = String(baseNum + offset);
+              offset++;
+              if (usedNums.has(candidate)) continue;
+              usedNums.add(candidate);
+              await conn.execute(
+                `INSERT INTO rooms (room_number, room_type, floor, housekeeping_status)
+                 VALUES (:roomNumber, :roomType, :floor, 'AVAILABLE')`,
+                { roomNumber: candidate, roomType: type, floor },
+                { autoCommit: false }
+              );
+              added++;
+            }
+          } else if (targetCount < currentCount) {
+            let toRemove = currentCount - targetCount;
+            const candidates = [...matching].reverse().filter((r) => String(r.HK_STATUS).toUpperCase() !== 'OCCUPIED');
+            for (const rm of candidates) {
+              if (toRemove <= 0) break;
+              await conn.execute(
+                'DELETE FROM rooms WHERE room_id = :roomId',
+                { roomId: Number(rm.ROOM_ID) },
+                { autoCommit: false }
+              );
+              toRemove--;
+            }
+          }
         }
         const pairs = [
           ['deluxe_discount_pct', String(settings.deluxeDiscountPct)],
@@ -270,6 +435,7 @@ const oracleStore = {
           );
         }
         await conn.commit();
+        return { ok: true };
       } catch (err) {
         await conn.rollback();
         throw err;
@@ -321,12 +487,12 @@ const oracleStore = {
         FROM booking b
         JOIN reservation r ON r.id = b.id
         WHERE LOWER(r.room_type) = LOWER(:roomType)
-          AND UPPER(b.status) IN ('PENDING', 'CONFIRMED')
-          AND r.start_date < :endDate
-          AND r.end_date > :startDate
+          AND UPPER(b.status) IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+          AND r.start_date < TO_DATE(:endDate, 'YYYY-MM-DD')
+          AND r.end_date > TO_DATE(:startDate, 'YYYY-MM-DD')
       `;
       const binds = {
-        roomType: String(roomType || ''),
+        roomType: String(roomType || '').toLowerCase(),
         startDate,
         endDate
       };
@@ -341,6 +507,7 @@ const oracleStore = {
 
   async createBooking ({ cid, start, end, type, requirement, adults, children, requests, hash, nights, base_amount, discount_amount, tax_amount, total_price, booked_date }) {
     const safeRequests = truncateUtf8Bytes(requests || '', 500);
+    const normalizedType = String(type || '').toLowerCase();
     return withConnection(async (conn) => {
       const bRes = await conn.execute(
         'INSERT INTO booking (cid, status) VALUES (:cid, :status) RETURNING id INTO :outId',
@@ -356,12 +523,12 @@ const oracleStore = {
       try {
         await conn.execute(
           `INSERT INTO reservation (id, start_date, end_date, room_type, requirement, adults, children, requests, hash)
-           VALUES (:id, :startDate, :endDate, :roomType, :requirement, :adults, :children, :requests, :hash)`,
+           VALUES (:id, TO_DATE(:startDate, 'YYYY-MM-DD'), TO_DATE(:endDate, 'YYYY-MM-DD'), :roomType, :requirement, :adults, :children, :requests, :hash)`,
           {
             id,
             startDate: start,
             endDate: end,
-            roomType: type,
+            roomType: normalizedType,
             requirement,
             adults: Number(adults),
             children: Number(children),
@@ -372,8 +539,8 @@ const oracleStore = {
         );
 
         await conn.execute(
-          `INSERT INTO pricing (booking_id, nights, base_amount, discount_amount, tax_amount, total_price, booked_date)
-           VALUES (:bookingId, :nights, :baseAmount, :discountAmount, :taxAmount, :totalPrice, :bookedDate)`,
+          `INSERT INTO pricing (booking_id, nights, base_amount, discount_amount, tax_amount, extra_charges, total_price, payment_status, booked_date)
+           VALUES (:bookingId, :nights, :baseAmount, :discountAmount, :taxAmount, 0, :totalPrice, 'UNPAID', :bookedDate)`,
           {
             bookingId: id,
             nights: Number(nights),
@@ -395,11 +562,17 @@ const oracleStore = {
       return {
         id,
         cid: Number(cid),
+        room_id: null,
+        room_number: null,
         status: 'PENDING',
         notes: '',
+        checked_in_at: null,
+        checked_out_at: null,
+        cancelled_at: null,
+        cancellation_reason: '',
         start,
         end,
-        type,
+        type: formatRoomTypeLabel(normalizedType),
         requirement,
         adults: Number(adults),
         children: Number(children),
@@ -410,7 +583,9 @@ const oracleStore = {
         base_amount: Number(base_amount),
         discount_amount: Number(discount_amount),
         tax_amount: Number(tax_amount),
+        extra_charges: 0,
         total_price: Number(total_price),
+        payment_status: 'UNPAID',
         booked_date
       };
     });
@@ -423,13 +598,424 @@ const oracleStore = {
     });
   },
 
-  async updateBookingStatus (id, status) {
+  async updateBookingStatus (id, status, reason = '') {
+    const upper = String(status || '').toUpperCase();
     return withConnection(async (conn) => {
+      if (upper === 'CANCELLED') {
+        const res = await conn.execute(
+          `UPDATE booking
+           SET status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP, cancellation_reason = :reason
+           WHERE id = :id`,
+          { id: Number(id), reason: truncateUtf8Bytes(reason || '', 250) }
+        );
+        return (res.rowsAffected || 0) > 0;
+      }
       const res = await conn.execute(
         'UPDATE booking SET status = :status WHERE id = :id',
-        { id: Number(id), status }
+        { id: Number(id), status: upper }
       );
       return (res.rowsAffected || 0) > 0;
+    });
+  },
+
+  async checkInBooking (bookingId, roomId, notes = null, { allowEarly = false } = {}) {
+    return withConnection(async (conn) => {
+      try {
+        const bRes = await conn.execute(
+          `${BOOKING_JOIN_SELECT} WHERE b.id = :id`,
+          { id: Number(bookingId) },
+          { autoCommit: false }
+        );
+        const booking = mapBookingRow(bRes.rows[0]);
+        if (!booking) {
+          await conn.rollback();
+          return { ok: false, error: 'Reservation not found.' };
+        }
+        if (String(booking.status).toUpperCase() !== 'CONFIRMED') {
+          await conn.rollback();
+          return { ok: false, error: 'Only CONFIRMED reservations can be checked in.' };
+        }
+        const todayStr = dateToday(0);
+        if (booking.start && todayStr < booking.start && !allowEarly) {
+          await conn.rollback();
+          return {
+            ok: false,
+            code: 'EARLY_CHECKIN',
+            error: `This reservation is scheduled to start on ${booking.start}. Confirm early check-in to proceed.`
+          };
+        }
+
+        const rRes = await conn.execute(
+          'SELECT room_id, room_number, room_type, floor, housekeeping_status FROM rooms WHERE room_id = :roomId',
+          { roomId: Number(roomId) },
+          { autoCommit: false }
+        );
+        const room = rRes.rows[0];
+        if (!room) {
+          await conn.rollback();
+          return { ok: false, error: 'Selected room not found.' };
+        }
+        if (String(room.ROOM_TYPE).toLowerCase() !== String(booking.type).toLowerCase()) {
+          await conn.rollback();
+          return { ok: false, error: `Room ${room.ROOM_NUMBER} is a ${formatRoomTypeLabel(room.ROOM_TYPE)} room, not ${booking.type}.` };
+        }
+        if (String(room.HOUSEKEEPING_STATUS).toUpperCase() !== 'AVAILABLE') {
+          await conn.rollback();
+          return { ok: false, error: `Room ${room.ROOM_NUMBER} is currently ${room.HOUSEKEEPING_STATUS} and cannot be assigned.` };
+        }
+
+        let mergedNotes = booking.notes || '';
+        if (notes !== null && String(notes).trim() !== '') {
+          mergedNotes = truncateUtf8Bytes(String(notes).trim(), 500);
+        } else if (booking.start && todayStr < booking.start && !mergedNotes.includes('Early check-in')) {
+          mergedNotes = truncateUtf8Bytes(mergedNotes ? `${mergedNotes} | Early check-in` : 'Early check-in', 500);
+        }
+
+        await conn.execute(
+          `UPDATE booking
+           SET status = 'CHECKED_IN', room_id = :roomId, checked_in_at = CURRENT_TIMESTAMP, notes = :notes
+           WHERE id = :id AND UPPER(status) = 'CONFIRMED'`,
+          { id: Number(bookingId), roomId: Number(roomId), notes: mergedNotes },
+          { autoCommit: false }
+        );
+
+        await conn.execute(
+          `UPDATE rooms SET housekeeping_status = 'OCCUPIED' WHERE room_id = :roomId`,
+          { roomId: Number(roomId) },
+          { autoCommit: false }
+        );
+
+        await conn.commit();
+        const updated = await this.getBookingById(bookingId);
+        return { ok: true, booking: updated, early: Boolean(booking.start && todayStr < booking.start) };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async swapBookingRoom (bookingId, newRoomId, notes = null) {
+    return withConnection(async (conn) => {
+      try {
+        const bRes = await conn.execute(
+          `${BOOKING_JOIN_SELECT} WHERE b.id = :id`,
+          { id: Number(bookingId) },
+          { autoCommit: false }
+        );
+        const booking = mapBookingRow(bRes.rows[0]);
+        if (!booking) {
+          await conn.rollback();
+          return { ok: false, error: 'Reservation not found.' };
+        }
+        if (String(booking.status).toUpperCase() !== 'CHECKED_IN') {
+          await conn.rollback();
+          return { ok: false, error: 'Only CHECKED IN reservations can transfer rooms.' };
+        }
+
+        const rRes = await conn.execute(
+          'SELECT room_id, room_number, room_type, housekeeping_status FROM rooms WHERE room_id = :roomId',
+          { roomId: Number(newRoomId) },
+          { autoCommit: false }
+        );
+        const newRoom = rRes.rows[0];
+        if (!newRoom) {
+          await conn.rollback();
+          return { ok: false, error: 'Selected destination room not found.' };
+        }
+        if (Number(booking.room_id) === Number(newRoom.ROOM_ID)) {
+          await conn.rollback();
+          return { ok: false, error: 'Guest is already assigned to that room.' };
+        }
+        if (String(newRoom.ROOM_TYPE).toLowerCase() !== String(booking.type).toLowerCase()) {
+          await conn.rollback();
+          return { ok: false, error: `Room ${newRoom.ROOM_NUMBER} is a ${formatRoomTypeLabel(newRoom.ROOM_TYPE)} room, not ${booking.type}.` };
+        }
+        if (String(newRoom.HOUSEKEEPING_STATUS).toUpperCase() !== 'AVAILABLE') {
+          await conn.rollback();
+          return { ok: false, error: `Room ${newRoom.ROOM_NUMBER} is currently ${newRoom.HOUSEKEEPING_STATUS} and cannot be assigned.` };
+        }
+
+        const oldRoomNumber = booking.room_number || null;
+        if (booking.room_id) {
+          await conn.execute(
+            `UPDATE rooms SET housekeeping_status = 'NEEDS_CLEANING' WHERE room_id = :oldRoomId`,
+            { oldRoomId: Number(booking.room_id) },
+            { autoCommit: false }
+          );
+        }
+        await conn.execute(
+          `UPDATE rooms SET housekeeping_status = 'OCCUPIED' WHERE room_id = :newRoomId`,
+          { newRoomId: Number(newRoom.ROOM_ID) },
+          { autoCommit: false }
+        );
+
+        const cleanNote = notes !== null ? String(notes).trim() : '';
+        const transferTag = oldRoomNumber
+          ? `Room transfer: ${oldRoomNumber} -> ${newRoom.ROOM_NUMBER}`
+          : `Assigned Room ${newRoom.ROOM_NUMBER}`;
+        const noteText = cleanNote ? `${transferTag} (${cleanNote})` : transferTag;
+        const mergedNotes = truncateUtf8Bytes(booking.notes ? `${booking.notes} | ${noteText}` : noteText, 500);
+
+        await conn.execute(
+          `UPDATE booking SET room_id = :newRoomId, notes = :notes WHERE id = :id AND UPPER(status) = 'CHECKED_IN'`,
+          { id: Number(bookingId), newRoomId: Number(newRoom.ROOM_ID), notes: mergedNotes },
+          { autoCommit: false }
+        );
+
+        await conn.commit();
+        const updated = await this.getBookingById(bookingId);
+        return { ok: true, booking: updated, oldRoomNumber, newRoomNumber: newRoom.ROOM_NUMBER };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async checkOutBooking (bookingId, { extraCharges = 0, notes = null, paymentStatus = 'PAID', paymentMethod = 'CASH', transactionRef = '', paymentAmount = null } = {}) {
+    const safeExtra = Math.max(0, round2(Number(extraCharges || 0)));
+    const allowedPayStatuses = ['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'];
+    const safePayStatus = allowedPayStatuses.includes(String(paymentStatus || '').toUpperCase())
+      ? String(paymentStatus).toUpperCase()
+      : 'PAID';
+    const allowedMethods = ['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'];
+    const safeMethod = allowedMethods.includes(String(paymentMethod || '').toUpperCase())
+      ? String(paymentMethod).toUpperCase()
+      : 'CASH';
+    return withConnection(async (conn) => {
+      try {
+        const bRes = await conn.execute(
+          `${BOOKING_JOIN_SELECT} WHERE b.id = :id`,
+          { id: Number(bookingId) },
+          { autoCommit: false }
+        );
+        const booking = mapBookingRow(bRes.rows[0]);
+        if (!booking) {
+          await conn.rollback();
+          return { ok: false, error: 'Reservation not found.' };
+        }
+        if (String(booking.status).toUpperCase() !== 'CHECKED_IN') {
+          await conn.rollback();
+          return { ok: false, error: 'Only CHECKED IN reservations can be checked out.' };
+        }
+
+        const todayStr = dateToday(0);
+        let timing = 'ON_TIME';
+        if (booking.end && todayStr < booking.end) timing = 'EARLY';
+        else if (booking.end && todayStr > booking.end) timing = 'LATE';
+
+        const timingNote = timing === 'EARLY'
+          ? 'Early check-out'
+          : (timing === 'LATE' ? 'Late check-out' : '');
+        const cleanUserNote = notes !== null ? String(notes).trim() : '';
+        let finalNotes = booking.notes || '';
+        if (cleanUserNote) {
+          finalNotes = cleanUserNote;
+          if (timingNote && !finalNotes.includes(timingNote)) {
+            finalNotes = `${finalNotes} | ${timingNote}`;
+          }
+          finalNotes = truncateUtf8Bytes(finalNotes, 500);
+        } else if (timingNote && !finalNotes.includes(timingNote)) {
+          finalNotes = truncateUtf8Bytes(finalNotes ? `${finalNotes} | ${timingNote}` : timingNote, 500);
+        }
+
+        await conn.execute(
+          `UPDATE booking
+           SET status = 'CHECKED_OUT', checked_out_at = CURRENT_TIMESTAMP, notes = :notes
+           WHERE id = :id AND UPPER(status) = 'CHECKED_IN'`,
+          { id: Number(bookingId), notes: finalNotes },
+          { autoCommit: false }
+        );
+
+        await conn.execute(
+          `UPDATE pricing
+           SET payment_status = :payStatus,
+               extra_charges = extra_charges + :extra,
+               total_price = total_price + :extra
+           WHERE booking_id = :bookingId`,
+          { bookingId: Number(bookingId), payStatus: safePayStatus, extra: safeExtra },
+          { autoCommit: false }
+        );
+
+        let recordedPayment = null;
+        if (safePayStatus === 'PAID' || safePayStatus === 'PARTIAL' || safePayStatus === 'REFUNDED') {
+          const paidRes = await conn.execute(
+            `SELECT NVL(SUM(CASE WHEN UPPER(status) = 'PAID' THEN amount ELSE 0 END), 0) AS PAID_SUM
+             FROM payments WHERE booking_id = :bookingId`,
+            { bookingId: Number(bookingId) },
+            { autoCommit: false }
+          );
+          const existingPaid = Number(paidRes.rows[0].PAID_SUM || 0);
+          const newTotal = round2(Number(booking.total_price || 0) + safeExtra);
+          const dueAmount = Math.max(0, round2(newTotal - existingPaid));
+          const amt = paymentAmount !== null && paymentAmount !== undefined && Number(paymentAmount) > 0
+            ? round2(Number(paymentAmount))
+            : (safePayStatus === 'PAID' ? dueAmount : 0);
+          if (amt > 0) {
+            const safeRef = truncateUtf8Bytes(String(transactionRef || '').trim(), 100);
+            const payRowStatus = safePayStatus === 'REFUNDED' ? 'REFUNDED' : 'PAID';
+            const pRes = await conn.execute(
+              `INSERT INTO payments (booking_id, amount, method, transaction_ref, status)
+               VALUES (:bookingId, :amount, :method, :ref, :status)
+               RETURNING payment_id INTO :outId`,
+              {
+                bookingId: Number(bookingId),
+                amount: amt,
+                method: safeMethod,
+                ref: safeRef,
+                status: payRowStatus,
+                outId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+              },
+              { autoCommit: false }
+            );
+            recordedPayment = {
+              payment_id: Number(pRes.outBinds.outId[0]),
+              booking_id: Number(bookingId),
+              amount: amt,
+              method: safeMethod,
+              transaction_ref: safeRef,
+              status: payRowStatus,
+              paid_at: new Date().toISOString()
+            };
+          }
+        }
+
+        if (booking.room_id) {
+          await conn.execute(
+            `UPDATE rooms SET housekeeping_status = 'NEEDS_CLEANING' WHERE room_id = :roomId`,
+            { roomId: Number(booking.room_id) },
+            { autoCommit: false }
+          );
+        }
+
+        await conn.commit();
+        const updated = await this.getBookingById(bookingId);
+        return { ok: true, booking: updated, timing, extraCharges: safeExtra, payment: recordedPayment };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async recordPayment ({ booking_id, amount, method = 'CASH', transaction_ref = '', status = 'PAID' }) {
+    const bid = Number(booking_id);
+    const safeAmt = round2(Number(amount));
+    if (!Number.isFinite(safeAmt) || safeAmt <= 0 || safeAmt > 10000000) {
+      return { ok: false, error: 'Payment amount must be greater than 0.' };
+    }
+    const allowedMethods = ['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'];
+    const safeMethod = allowedMethods.includes(String(method || '').toUpperCase())
+      ? String(method).toUpperCase()
+      : 'CASH';
+    const allowedPayStatuses = ['PAID', 'PARTIAL', 'REFUNDED'];
+    const safeStatus = allowedPayStatuses.includes(String(status || '').toUpperCase())
+      ? String(status).toUpperCase()
+      : 'PAID';
+    const safeRef = truncateUtf8Bytes(String(transaction_ref || '').trim(), 100);
+
+    return withConnection(async (conn) => {
+      try {
+        const bRes = await conn.execute(
+          `${BOOKING_JOIN_SELECT} WHERE b.id = :id`,
+          { id: bid },
+          { autoCommit: false }
+        );
+        const booking = mapBookingRow(bRes.rows[0]);
+        if (!booking) {
+          await conn.rollback();
+          return { ok: false, error: 'Reservation not found.' };
+        }
+
+        const pRes = await conn.execute(
+          `INSERT INTO payments (booking_id, amount, method, transaction_ref, status)
+           VALUES (:bookingId, :amount, :method, :ref, :status)
+           RETURNING payment_id INTO :outId`,
+          {
+            bookingId: bid,
+            amount: safeAmt,
+            method: safeMethod,
+            ref: safeRef,
+            status: safeStatus,
+            outId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+          },
+          { autoCommit: false }
+        );
+
+        const sumRes = await conn.execute(
+          `SELECT NVL(SUM(CASE WHEN UPPER(status) = 'REFUNDED' THEN -amount ELSE amount END), 0) AS NET_PAID
+           FROM payments WHERE booking_id = :bookingId`,
+          { bookingId: bid },
+          { autoCommit: false }
+        );
+        const netPaid = Number(sumRes.rows[0].NET_PAID || 0);
+        let nextPayStatus = 'UNPAID';
+        if (safeStatus === 'REFUNDED' && netPaid <= 0) nextPayStatus = 'REFUNDED';
+        else if (netPaid >= Number(booking.total_price || 0) - 0.01) nextPayStatus = 'PAID';
+        else if (netPaid > 0) nextPayStatus = 'PARTIAL';
+
+        await conn.execute(
+          'UPDATE pricing SET payment_status = :payStatus WHERE booking_id = :bookingId',
+          { payStatus: nextPayStatus, bookingId: bid },
+          { autoCommit: false }
+        );
+
+        await conn.commit();
+        return {
+          ok: true,
+          payment: {
+            payment_id: Number(pRes.outBinds.outId[0]),
+            booking_id: bid,
+            amount: safeAmt,
+            method: safeMethod,
+            transaction_ref: safeRef,
+            status: safeStatus,
+            paid_at: new Date().toISOString()
+          },
+          payment_status: nextPayStatus
+        };
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      }
+    });
+  },
+
+  async getPaymentsByBookingId (bookingId) {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT payment_id, booking_id, amount, method, transaction_ref, status, paid_at
+         FROM payments WHERE booking_id = :bookingId ORDER BY payment_id DESC`,
+        { bookingId: Number(bookingId) }
+      );
+      return res.rows.map((row) => ({
+        payment_id: Number(row.PAYMENT_ID),
+        booking_id: Number(row.BOOKING_ID),
+        amount: Number(row.AMOUNT || 0),
+        method: row.METHOD || 'CASH',
+        transaction_ref: row.TRANSACTION_REF || '',
+        status: String(row.STATUS || 'PAID').toUpperCase(),
+        paid_at: row.PAID_AT instanceof Date ? row.PAID_AT.toISOString() : String(row.PAID_AT || '')
+      }));
+    });
+  },
+
+  async getAllPayments () {
+    return withConnection(async (conn) => {
+      const res = await conn.execute(
+        `SELECT payment_id, booking_id, amount, method, transaction_ref, status, paid_at
+         FROM payments ORDER BY payment_id DESC`
+      );
+      return res.rows.map((row) => ({
+        payment_id: Number(row.PAYMENT_ID),
+        booking_id: Number(row.BOOKING_ID),
+        amount: Number(row.AMOUNT || 0),
+        method: row.METHOD || 'CASH',
+        transaction_ref: row.TRANSACTION_REF || '',
+        status: String(row.STATUS || 'PAID').toUpperCase(),
+        paid_at: row.PAID_AT instanceof Date ? row.PAID_AT.toISOString() : String(row.PAID_AT || '')
+      }));
     });
   },
 
@@ -448,7 +1034,10 @@ const oracleStore = {
     return withConnection(async (conn) => {
       try {
         const rRes = await conn.execute(
-          'UPDATE reservation SET start_date = :startDate, end_date = :endDate WHERE id = :id',
+          `UPDATE reservation
+           SET start_date = TO_DATE(:startDate, 'YYYY-MM-DD'),
+               end_date = TO_DATE(:endDate, 'YYYY-MM-DD')
+           WHERE id = :id`,
           { id: Number(id), startDate: start, endDate: end },
           { autoCommit: false }
         );
@@ -459,7 +1048,7 @@ const oracleStore = {
         await conn.execute(
           `UPDATE pricing
            SET nights = :nights, base_amount = :baseAmount, discount_amount = :discountAmount,
-               tax_amount = :taxAmount, total_price = :totalPrice
+               tax_amount = :taxAmount, total_price = :totalPrice + extra_charges
            WHERE booking_id = :bookingId`,
           {
             bookingId: Number(id),
@@ -482,7 +1071,12 @@ const oracleStore = {
 
   async deleteBooking (id) {
     return withConnection(async (conn) => {
+      const bRes = await conn.execute('SELECT room_id, status FROM booking WHERE id = :id', { id: Number(id) });
+      const row = bRes.rows[0];
       const res = await conn.execute('DELETE FROM booking WHERE id = :id', { id: Number(id) });
+      if ((res.rowsAffected || 0) > 0 && row && row.ROOM_ID && String(row.STATUS).toUpperCase() === 'CHECKED_IN') {
+        await conn.execute(`UPDATE rooms SET housekeeping_status = 'NEEDS_CLEANING' WHERE room_id = :roomId`, { roomId: Number(row.ROOM_ID) });
+      }
       return (res.rowsAffected || 0) > 0;
     });
   },
@@ -490,7 +1084,7 @@ const oracleStore = {
   async expirePastPendingBookings (todayStr) {
     return withConnection(async (conn) => {
       const res = await conn.execute(
-        `${BOOKING_JOIN_SELECT} WHERE UPPER(b.status) = 'PENDING' AND r.end_date < :todayStr`,
+        `${BOOKING_JOIN_SELECT} WHERE UPPER(b.status) = 'PENDING' AND r.end_date < TO_DATE(:todayStr, 'YYYY-MM-DD')`,
         { todayStr }
       );
       if (!res.rows || res.rows.length === 0) return [];
@@ -529,7 +1123,7 @@ const oracleStore = {
         booking_id: Number(row.BOOKING_ID),
         cid: Number(row.CID),
         guest_name: row.GUEST_NAME || 'Guest',
-        room_type: row.ROOM_TYPE,
+        room_type: formatRoomTypeLabel(row.ROOM_TYPE),
         rating: Number(row.RATING),
         title: row.TITLE,
         comment: row.REVIEW_COMMENT,
@@ -555,7 +1149,7 @@ const oracleStore = {
         booking_id: Number(row.BOOKING_ID),
         cid: Number(row.CID),
         guest_name: row.GUEST_NAME || 'Guest',
-        room_type: row.ROOM_TYPE,
+        room_type: formatRoomTypeLabel(row.ROOM_TYPE),
         rating: Number(row.RATING),
         title: row.TITLE,
         comment: row.REVIEW_COMMENT,
@@ -567,6 +1161,7 @@ const oracleStore = {
   async createOrUpdateReview ({ booking_id, cid, room_type, rating, title, comment }) {
     const safeTitle = truncateUtf8Bytes(title, 120);
     const safeComment = truncateUtf8Bytes(comment, 500);
+    const normalizedType = String(room_type || '').toLowerCase();
     return withConnection(async (conn) => {
       await conn.execute(
         `MERGE INTO review t
@@ -578,33 +1173,13 @@ const oracleStore = {
         {
           bookingId: Number(booking_id),
           cid: Number(cid),
-          roomType: room_type,
+          roomType: normalizedType,
           rating: Number(rating),
           title: safeTitle,
           reviewComment: safeComment
         }
       );
-      const res = await conn.execute(
-        `SELECT rv.review_id, rv.booking_id, rv.cid, rv.room_type, rv.rating, rv.title, rv.review_comment, rv.created_at,
-                c.fullname AS guest_name
-         FROM review rv
-         LEFT JOIN customer c ON c.cid = rv.cid
-         WHERE rv.booking_id = :bookingId`,
-        { bookingId: Number(booking_id) }
-      );
-      const row = res.rows[0];
-      if (!row) return null;
-      return {
-        id: Number(row.REVIEW_ID),
-        booking_id: Number(row.BOOKING_ID),
-        cid: Number(row.CID),
-        guest_name: row.GUEST_NAME || 'Guest',
-        room_type: row.ROOM_TYPE,
-        rating: Number(row.RATING),
-        title: row.TITLE,
-        comment: row.REVIEW_COMMENT,
-        created_at: row.CREATED_AT instanceof Date ? row.CREATED_AT.toISOString() : String(row.CREATED_AT || '')
-      };
+      return this.getReviewByBookingId(booking_id);
     });
   },
 
@@ -616,10 +1191,10 @@ const oracleStore = {
   },
 
   async createEmailLog ({ booking_id = null, cid = null, recipient_email, event_type, subject, body, delivery_mode = 'in_app', status = 'LOGGED' }) {
-    const safeEmail = truncateUtf8Bytes(recipient_email, 100);
+    const safeEmail = truncateUtf8Bytes(recipient_email, 120);
     const safeEventType = truncateUtf8Bytes(event_type, 50);
     const safeSubject = truncateUtf8Bytes(subject, 200);
-    const safeBody = truncateUtf8Bytes(body, 2000);
+    const safeBody = truncateUtf8Bytes(body, 4000);
     const safeMode = truncateUtf8Bytes(delivery_mode, 20);
     const safeStatus = truncateUtf8Bytes(status, 20);
     return withConnection(async (conn) => {

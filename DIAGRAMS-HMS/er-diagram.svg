@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660" width="1000" height="660" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-size: 18px; font-weight: 700; fill: #111827; }
+      .box { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; rx: 4; }
+      .hdr { fill: #f3f4f6; stroke: #1f2937; stroke-width: 1.5; }
+      .hdr-txt { font-size: 13px; font-weight: 700; fill: #111827; }
+      .col { font-size: 11px; fill: #1f2937; }
+      .key { font-size: 9.5px; font-weight: 700; fill: #111827; }
+      .line { fill: none; stroke: #374151; stroke-width: 1.4; }
+      .lbl { font-size: 10.5px; fill: #111827; font-weight: 600; }
+      .lbl-bg { fill: #ffffff; }
+    </style>
+  </defs>
+
+  <rect width="1000" height="660" class="bg"/>
+  <text x="500" y="34" text-anchor="middle" class="title">Entity-Relationship (ER) Diagram — Hotel Management System</text>
+
+  <!-- Connectors -->
+  <!-- Customer -> Booking -->
+  <path d="M 220 135 L 340 135" class="line"/>
+  <rect x="256" y="120" width="48" height="14" class="lbl-bg"/>
+  <text x="280" y="131" text-anchor="middle" class="lbl">places</text>
+  <text x="228" y="150" class="lbl">1</text>
+  <text x="316" y="150" class="lbl">0..*</text>
+
+  <!-- Booking -> Reservation -->
+  <path d="M 560 120 L 690 120" class="line"/>
+  <rect x="592" y="105" width="66" height="14" class="lbl-bg"/>
+  <text x="625" y="116" text-anchor="middle" class="lbl">has (1:1)</text>
+  <text x="568" y="135" class="lbl">1</text>
+  <text x="676" y="135" class="lbl">1</text>
+
+  <!-- Rooms -> Booking -->
+  <path d="M 560 185 L 635 185 L 635 280 L 690 280" class="line"/>
+  <rect x="598" y="224" width="74" height="14" class="lbl-bg"/>
+  <text x="635" y="235" text-anchor="middle" class="lbl">assigned to</text>
+  <text x="568" y="200" class="lbl">0..*</text>
+  <text x="674" y="274" class="lbl">0..1</text>
+
+  <!-- Customer -> Review -->
+  <path d="M 120 225 L 120 340" class="line"/>
+  <rect x="96" y="276" width="48" height="14" class="lbl-bg"/>
+  <text x="120" y="287" text-anchor="middle" class="lbl">writes</text>
+  <text x="128" y="241" class="lbl">1</text>
+  <text x="128" y="332" class="lbl">0..*</text>
+
+  <!-- Booking -> Review -->
+  <path d="M 380 225 L 380 285 L 185 285 L 185 340" class="line"/>
+  <text x="388" y="241" class="lbl">1</text>
+  <text x="193" y="332" class="lbl">0..1</text>
+
+  <!-- Booking -> Pricing -->
+  <path d="M 450 225 L 450 340" class="line"/>
+  <rect x="415" y="276" width="70" height="14" class="lbl-bg"/>
+  <text x="450" y="287" text-anchor="middle" class="lbl">calculates</text>
+  <text x="458" y="241" class="lbl">1</text>
+  <text x="458" y="332" class="lbl">1</text>
+
+  <!-- Booking -> Payments -->
+  <path d="M 495 225 L 495 305 L 340 305 L 340 525 L 350 525" class="line"/>
+  <rect x="305" y="425" width="54" height="14" class="lbl-bg"/>
+  <text x="332" y="436" text-anchor="middle" class="lbl">settles</text>
+
+  <!-- Booking -> Email_Notification -->
+  <path d="M 525 225 L 525 265 L 615 265 L 615 510 L 690 510" class="line"/>
+  <rect x="588" y="395" width="54" height="14" class="lbl-bg"/>
+  <text x="615" y="406" text-anchor="middle" class="lbl">triggers</text>
+
+  <!-- Room_Prices -> Reservation & Rooms -->
+  <path d="M 910 385 L 962 385 L 962 125 L 910 125" class="line"/>
+  <path d="M 962 290 L 910 290" class="line"/>
+  <text x="920" y="118" class="lbl">0..*</text>
+  <text x="920" y="283" class="lbl">0..*</text>
+  <text x="920" y="378" class="lbl">1</text>
+  <text x="948" y="210" text-anchor="middle" class="lbl" transform="rotate(-90 948 210)">rates &amp; type</text>
+
+  <!-- CUSTOMER -->
+  <g transform="translate(30,65)">
+    <rect width="190" height="160" class="box"/>
+    <rect width="190" height="26" class="hdr"/>
+    <text x="95" y="18" text-anchor="middle" class="hdr-txt">CUSTOMER</text>
+    <text x="10" y="46" class="key">PK</text><text x="34" y="46" class="col">cid</text>
+    <text x="34" y="64" class="col">fullname</text>
+    <text x="10" y="82" class="key">UK</text><text x="34" y="82" class="col">email (120)</text>
+    <text x="34" y="100" class="col">password / phone</text>
+    <text x="34" y="118" class="col">isadmin / is_verified</text>
+    <text x="34" y="136" class="col">created_at</text>
+  </g>
+
+  <!-- BOOKING -->
+  <g transform="translate(340,65)">
+    <rect width="220" height="160" class="box"/>
+    <rect width="220" height="26" class="hdr"/>
+    <text x="110" y="18" text-anchor="middle" class="hdr-txt">BOOKING</text>
+    <text x="10" y="46" class="key">PK</text><text x="34" y="46" class="col">id</text>
+    <text x="10" y="64" class="key">FK</text><text x="34" y="64" class="col">cid (Customer)</text>
+    <text x="10" y="82" class="key">FK</text><text x="34" y="82" class="col">room_id (Rooms)</text>
+    <text x="34" y="100" class="col">status (CHECK)</text>
+    <text x="34" y="118" class="col">checked_in_at / out_at</text>
+    <text x="34" y="136" class="col">cancelled_at / notes</text>
+  </g>
+
+  <!-- RESERVATION -->
+  <g transform="translate(690,65)">
+    <rect width="220" height="155" class="box"/>
+    <rect width="220" height="26" class="hdr"/>
+    <text x="110" y="18" text-anchor="middle" class="hdr-txt">RESERVATION</text>
+    <text x="8" y="46" class="key">PK,FK</text><text x="46" y="46" class="col">id (Booking)</text>
+    <text x="46" y="64" class="col">start_date (DATE)</text>
+    <text x="46" y="82" class="col">end_date (DATE)</text>
+    <text x="10" y="100" class="key">FK</text><text x="46" y="100" class="col">room_type</text>
+    <text x="46" y="118" class="col">adults / children</text>
+    <text x="46" y="136" class="col">requests / hash</text>
+  </g>
+
+  <!-- ROOMS -->
+  <g transform="translate(690,235)">
+    <rect width="220" height="118" class="box"/>
+    <rect width="220" height="24" class="hdr"/>
+    <text x="110" y="16" text-anchor="middle" class="hdr-txt">ROOMS</text>
+    <text x="10" y="42" class="key">PK</text><text x="34" y="42" class="col">room_id</text>
+    <text x="10" y="60" class="key">UK</text><text x="34" y="60" class="col">room_number (101..305)</text>
+    <text x="10" y="78" class="key">FK</text><text x="34" y="78" class="col">room_type</text>
+    <text x="34" y="96" class="col">floor / housekeeping_status</text>
+  </g>
+
+  <!-- ROOM_PRICES -->
+  <g transform="translate(690,370)">
+    <rect width="220" height="82" class="box"/>
+    <rect width="220" height="24" class="hdr"/>
+    <text x="110" y="16" text-anchor="middle" class="hdr-txt">ROOM_PRICES</text>
+    <text x="10" y="42" class="key">PK</text><text x="34" y="42" class="col">room_type</text>
+    <text x="34" y="60" class="col">price / total_rooms</text>
+    <text x="34" y="74" class="col">(+ HOTEL_SETTINGS)</text>
+  </g>
+
+  <!-- REVIEW -->
+  <g transform="translate(30,340)">
+    <rect width="210" height="140" class="box"/>
+    <rect width="210" height="26" class="hdr"/>
+    <text x="105" y="18" text-anchor="middle" class="hdr-txt">REVIEW</text>
+    <text x="10" y="46" class="key">PK</text><text x="36" y="46" class="col">review_id</text>
+    <text x="10" y="64" class="key">FK</text><text x="36" y="64" class="col">booking_id</text>
+    <text x="10" y="82" class="key">FK</text><text x="36" y="82" class="col">cid (Customer)</text>
+    <text x="36" y="100" class="col">rating (1-5)</text>
+    <text x="36" y="118" class="col">title / comment</text>
+  </g>
+
+  <!-- PRICING -->
+  <g transform="translate(350,340)">
+    <rect width="210" height="140" class="box"/>
+    <rect width="210" height="26" class="hdr"/>
+    <text x="105" y="18" text-anchor="middle" class="hdr-txt">PRICING</text>
+    <text x="10" y="46" class="key">PK</text><text x="36" y="46" class="col">pricing_id</text>
+    <text x="10" y="64" class="key">UK,FK</text><text x="46" y="64" class="col">booking_id</text>
+    <text x="36" y="82" class="col">nights / extra_charges</text>
+    <text x="36" y="100" class="col">discount / tax / promo_code</text>
+    <text x="36" y="118" class="col">payment_status / total_price</text>
+  </g>
+
+  <!-- PAYMENTS -->
+  <g transform="translate(350,500)">
+    <rect width="210" height="125" class="box"/>
+    <rect width="210" height="24" class="hdr"/>
+    <text x="105" y="16" text-anchor="middle" class="hdr-txt">PAYMENTS</text>
+    <text x="10" y="42" class="key">PK</text><text x="36" y="42" class="col">payment_id</text>
+    <text x="10" y="60" class="key">FK</text><text x="36" y="60" class="col">booking_id</text>
+    <text x="36" y="78" class="col">amount / payment_method</text>
+    <text x="36" y="96" class="col">status / paid_at</text>
+  </g>
+
+  <!-- EMAIL_NOTIFICATION -->
+  <g transform="translate(690,475)">
+    <rect width="220" height="135" class="box"/>
+    <rect width="220" height="26" class="hdr"/>
+    <text x="110" y="18" text-anchor="middle" class="hdr-txt">EMAIL_NOTIFICATION</text>
+    <text x="10" y="46" class="key">PK</text><text x="36" y="46" class="col">id</text>
+    <text x="10" y="64" class="key">FK</text><text x="36" y="64" class="col">booking_id / cid</text>
+    <text x="36" y="82" class="col">recipient_email (120)</text>
+    <text x="36" y="100" class="col">event_type</text>
+    <text x="36" y="118" class="col">status / delivery_mode</text>
+  </g>
+</svg>

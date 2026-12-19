@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 740" width="880" height="740" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-size: 18px; font-weight: 700; fill: #111827; }
+      .term { fill: #ffffff; stroke: #1f2937; stroke-width: 1.6; rx: 18; }
+      .proc { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; rx: 4; }
+      .dec { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; }
+      .txt { font-size: 12px; font-weight: 600; fill: #111827; }
+      .sub { font-size: 10.5px; fill: #4b5563; }
+      .line { fill: none; stroke: #374151; stroke-width: 1.4; }
+      .lbl { font-size: 11px; font-weight: 700; fill: #111827; }
+    </style>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,1 L7,4.5 L0,8" fill="none" stroke="#374151" stroke-width="1.4"/>
+    </marker>
+  </defs>
+
+  <rect width="880" height="740" class="bg"/>
+  <text x="440" y="34" text-anchor="middle" class="title">System Flowchart — Hotel Management System</text>
+
+  <!-- Start -->
+  <rect x="360" y="56" width="160" height="36" class="term"/>
+  <text x="440" y="79" text-anchor="middle" class="txt">Start</text>
+
+  <!-- Open App -->
+  <rect x="315" y="114" width="250" height="42" class="proc"/>
+  <text x="440" y="133" text-anchor="middle" class="txt">Open Hotel Heritage Web App</text>
+  <text x="440" y="148" text-anchor="middle" class="sub">Browse Rooms &amp; Check Live Availability</text>
+
+  <!-- Logged In? -->
+  <polygon points="440,178 540,214 440,250 340,214" class="dec"/>
+  <text x="440" y="218" text-anchor="middle" class="txt">Signed In?</text>
+
+  <!-- Sign In / Register -->
+  <rect x="625" y="193" width="190" height="42" class="proc"/>
+  <text x="720" y="212" text-anchor="middle" class="txt">Sign In / Register</text>
+  <text x="720" y="227" text-anchor="middle" class="sub">Validate &amp; Verify Password</text>
+
+  <!-- Is Admin? -->
+  <polygon points="440,276 545,312 440,348 335,312" class="dec"/>
+  <text x="440" y="316" text-anchor="middle" class="txt">Is Admin?</text>
+
+  <!-- Left Branch: Customer -->
+  <rect x="55" y="368" width="270" height="44" class="proc"/>
+  <text x="190" y="388" text-anchor="middle" class="txt">Select Room &amp; Stay Dates</text>
+  <text x="190" y="403" text-anchor="middle" class="sub">Check Capacity (Excl. Maintenance) &amp; Price</text>
+
+  <rect x="55" y="438" width="270" height="44" class="proc"/>
+  <text x="190" y="458" text-anchor="middle" class="txt">Create PENDING Reservation</text>
+  <text x="190" y="473" text-anchor="middle" class="sub">Save Booking &amp; Send Confirmation Email</text>
+
+  <rect x="55" y="508" width="270" height="44" class="proc"/>
+  <text x="190" y="528" text-anchor="middle" class="txt">Manage Booking &amp; Receipt</text>
+  <text x="190" y="543" text-anchor="middle" class="sub">View Assigned Room #, Modify, Cancel, Review</text>
+
+  <!-- Right Branch: Admin -->
+  <rect x="555" y="368" width="270" height="44" class="proc"/>
+  <text x="690" y="388" text-anchor="middle" class="txt">Open Admin Dashboard</text>
+  <text x="690" y="403" text-anchor="middle" class="sub">Confirm / Cancel Reservations &amp; View KPIs</text>
+
+  <rect x="555" y="438" width="270" height="44" class="proc"/>
+  <text x="690" y="458" text-anchor="middle" class="txt">Front-Desk Check-In</text>
+  <text x="690" y="473" text-anchor="middle" class="sub">Assign Room # (OCCUPIED) &amp; Log Timestamp</text>
+
+  <rect x="555" y="508" width="270" height="44" class="proc"/>
+  <text x="690" y="528" text-anchor="middle" class="txt">Front-Desk Check-Out</text>
+  <text x="690" y="543" text-anchor="middle" class="sub">Early/Late Fees, Release to NEEDS_CLEANING</text>
+
+  <rect x="555" y="578" width="270" height="44" class="proc"/>
+  <text x="690" y="598" text-anchor="middle" class="txt">Housekeeping &amp; Room Settings</text>
+  <text x="690" y="613" text-anchor="middle" class="sub">Clean / Maintenance State, Prices &amp; CSV Export</text>
+
+  <!-- End -->
+  <rect x="350" y="672" width="180" height="38" class="term"/>
+  <text x="440" y="695" text-anchor="middle" class="txt">Sign Out / End</text>
+
+  <!-- Connectors -->
+  <path d="M 440 92 L 440 112" class="line" marker-end="url(#arr)"/>
+  <path d="M 440 156 L 440 176" class="line" marker-end="url(#arr)"/>
+  <path d="M 540 214 L 623 214" class="line" marker-end="url(#arr)"/>
+  <text x="580" y="206" text-anchor="middle" class="lbl">No</text>
+  <path d="M 720 235 L 720 266 L 440 266 L 440 274" class="line" marker-end="url(#arr)"/>
+  <path d="M 440 250 L 440 274" class="line" marker-end="url(#arr)"/>
+  <text x="454" y="264" class="lbl">Yes</text>
+
+  <!-- Role to Customer -->
+  <path d="M 335 312 L 190 312 L 190 366" class="line" marker-end="url(#arr)"/>
+  <text x="260" y="304" text-anchor="middle" class="lbl">No (Customer)</text>
+
+  <!-- Role to Admin -->
+  <path d="M 545 312 L 690 312 L 690 366" class="line" marker-end="url(#arr)"/>
+  <text x="615" y="304" text-anchor="middle" class="lbl">Yes (Admin)</text>
+
+  <!-- Customer vertical -->
+  <path d="M 190 412 L 190 436" class="line" marker-end="url(#arr)"/>
+  <path d="M 190 482 L 190 506" class="line" marker-end="url(#arr)"/>
+  <path d="M 190 552 L 190 646 L 440 646 L 440 670" class="line" marker-end="url(#arr)"/>
+
+  <!-- Admin vertical -->
+  <path d="M 690 412 L 690 436" class="line" marker-end="url(#arr)"/>
+  <path d="M 690 482 L 690 506" class="line" marker-end="url(#arr)"/>
+  <path d="M 690 552 L 690 576" class="line" marker-end="url(#arr)"/>
+  <path d="M 690 622 L 690 646 L 440 646 L 440 670" class="line" marker-end="url(#arr)"/>
+</svg>

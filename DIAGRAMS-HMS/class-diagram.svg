@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 620" width="980" height="620" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-size: 18px; font-weight: 700; fill: #111827; }
+      .box { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; rx: 4; }
+      .hdr { fill: #f3f4f6; stroke: #1f2937; stroke-width: 1.5; }
+      .hdr-txt { font-size: 13px; font-weight: 700; fill: #111827; }
+      .sep { stroke: #9ca3af; stroke-width: 1; }
+      .item { font-size: 11px; fill: #1f2937; }
+      .line { fill: none; stroke: #374151; stroke-width: 1.4; }
+      .lbl { font-size: 10.5px; font-weight: 600; fill: #111827; }
+    </style>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,1 L7,4.5 L0,8" fill="none" stroke="#374151" stroke-width="1.4"/>
+    </marker>
+    <marker id="inh" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto">
+      <polygon points="0,1 9,5.5 0,10" fill="#ffffff" stroke="#1f2937" stroke-width="1.4"/>
+    </marker>
+  </defs>
+
+  <rect width="980" height="620" class="bg"/>
+  <text x="490" y="34" text-anchor="middle" class="title">Class Diagram — Hotel Management System</text>
+
+  <!-- Arrows -->
+  <!-- Customer -> Booking -->
+  <path d="M 220 135 L 334 135" class="line" marker-end="url(#arr)"/>
+  <text x="277" y="127" text-anchor="middle" class="lbl">1 .. 0..*</text>
+
+  <!-- Booking <|- Reservation -->
+  <path d="M 450 325 L 450 266" class="line" marker-end="url(#inh)"/>
+  <text x="478" y="298" class="lbl">extends</text>
+
+  <!-- Booking -> Pricing -->
+  <path d="M 560 120 L 694 120" class="line" marker-end="url(#arr)"/>
+  <text x="627" y="112" text-anchor="middle" class="lbl">1 : 1</text>
+
+  <!-- Room -> Booking -->
+  <path d="M 560 205 L 625 205 L 625 280 L 694 280" class="line" marker-end="url(#arr)"/>
+  <text x="625" y="197" text-anchor="middle" class="lbl">room_id</text>
+
+  <!-- Customer -> Review -->
+  <path d="M 125 230 L 125 334" class="line" marker-end="url(#arr)"/>
+  <text x="152" y="285" class="lbl">writes</text>
+
+  <!-- Booking -> Review -->
+  <path d="M 340 215 L 280 215 L 280 395 L 226 395" class="line" marker-end="url(#arr)"/>
+  <text x="290" y="308" class="lbl">0..1</text>
+
+  <!-- Store -> Booking -->
+  <path d="M 700 415 L 605 415 L 605 170 L 566 170" class="line" marker-end="url(#arr)"/>
+  <text x="652" y="407" text-anchor="middle" class="lbl">manages</text>
+
+  <!-- Store -> Room -->
+  <path d="M 810 375 L 810 342" class="line" marker-end="url(#arr)"/>
+  <text x="845" y="362" class="lbl">tracks</text>
+
+  <!-- RoomConfig -> Reservation -->
+  <path d="M 700 540 L 566 540" class="line" marker-end="url(#arr)"/>
+  <text x="633" y="532" text-anchor="middle" class="lbl">rates</text>
+
+  <!-- Store -> Mailer -->
+  <path d="M 810 500 L 810 515" class="line" marker-end="url(#arr)"/>
+
+  <!-- CLASS: Customer -->
+  <g transform="translate(30,65)">
+    <rect width="190" height="165" class="box"/>
+    <rect width="190" height="26" class="hdr"/>
+    <text x="95" y="18" text-anchor="middle" class="hdr-txt">Customer</text>
+    <text x="10" y="45" class="item">- cid : int</text>
+    <text x="10" y="63" class="item">- fullname : string</text>
+    <text x="10" y="81" class="item">- email : string (120)</text>
+    <text x="10" y="99" class="item">- phone : string</text>
+    <text x="10" y="117" class="item">- isadmin : int</text>
+    <line x1="0" y1="126" x2="190" y2="126" class="sep"/>
+    <text x="10" y="143" class="item">+ register()</text>
+    <text x="10" y="158" class="item">+ updateProfile()</text>
+  </g>
+
+  <!-- CLASS: Booking -->
+  <g transform="translate(340,65)">
+    <rect width="220" height="195" class="box"/>
+    <rect width="220" height="26" class="hdr"/>
+    <text x="110" y="18" text-anchor="middle" class="hdr-txt">Booking</text>
+    <text x="10" y="45" class="item">- id, cid, room_id : int</text>
+    <text x="10" y="63" class="item">- status : string</text>
+    <text x="10" y="81" class="item">- checked_in_at : timestamp</text>
+    <text x="10" y="99" class="item">- checked_out_at : timestamp</text>
+    <text x="10" y="117" class="item">- notes : string</text>
+    <line x1="0" y1="126" x2="220" y2="126" class="sep"/>
+    <text x="10" y="145" class="item">+ effectiveStatus()</text>
+    <text x="10" y="163" class="item">+ checkIn() / checkOut()</text>
+    <text x="10" y="181" class="item">+ cancelBooking()</text>
+  </g>
+
+  <!-- CLASS: Pricing -->
+  <g transform="translate(700,65)">
+    <rect width="240" height="145" class="box"/>
+    <rect width="240" height="26" class="hdr"/>
+    <text x="120" y="18" text-anchor="middle" class="hdr-txt">Pricing &amp; Payments</text>
+    <text x="10" y="45" class="item">- pricing_id, booking_id : int</text>
+    <text x="10" y="63" class="item">- extra_charges : decimal</text>
+    <text x="10" y="81" class="item">- payment_status : string</text>
+    <text x="10" y="99" class="item">- total_price : decimal</text>
+    <line x1="0" y1="108" x2="240" y2="108" class="sep"/>
+    <text x="10" y="130" class="item">+ calculateBookingAmounts()</text>
+  </g>
+
+  <!-- CLASS: Room -->
+  <g transform="translate(700,225)">
+    <rect width="240" height="115" class="box"/>
+    <rect width="240" height="24" class="hdr"/>
+    <text x="120" y="16" text-anchor="middle" class="hdr-txt">Room (Housekeeping)</text>
+    <text x="10" y="42" class="item">- room_id, floor : int</text>
+    <text x="10" y="58" class="item">- room_number, room_type : string</text>
+    <text x="10" y="74" class="item">- housekeeping_status : string</text>
+    <line x1="0" y1="84" x2="240" y2="84" class="sep"/>
+    <text x="10" y="102" class="item">+ updateRoomHousekeepingStatus()</text>
+  </g>
+
+  <!-- CLASS: Review -->
+  <g transform="translate(30,340)">
+    <rect width="190" height="150" class="box"/>
+    <rect width="190" height="26" class="hdr"/>
+    <text x="95" y="18" text-anchor="middle" class="hdr-txt">Review</text>
+    <text x="10" y="45" class="item">- review_id : int</text>
+    <text x="10" y="63" class="item">- booking_id : int</text>
+    <text x="10" y="81" class="item">- rating : int (1..5)</text>
+    <text x="10" y="99" class="item">- title : string</text>
+    <text x="10" y="117" class="item">- comment : string</text>
+    <line x1="0" y1="126" x2="190" y2="126" class="sep"/>
+    <text x="10" y="143" class="item">+ submitReview()</text>
+  </g>
+
+  <!-- CLASS: Reservation -->
+  <g transform="translate(340,325)">
+    <rect width="220" height="230" class="box"/>
+    <rect width="220" height="26" class="hdr"/>
+    <text x="110" y="18" text-anchor="middle" class="hdr-txt">Reservation</text>
+    <text x="10" y="45" class="item">- start_date : date</text>
+    <text x="10" y="63" class="item">- end_date : date</text>
+    <text x="10" y="81" class="item">- room_type : string</text>
+    <text x="10" y="99" class="item">- requirement : string</text>
+    <text x="10" y="117" class="item">- adults : int</text>
+    <text x="10" y="135" class="item">- children : int</text>
+    <text x="10" y="153" class="item">- requests : string</text>
+    <line x1="0" y1="166" x2="220" y2="166" class="sep"/>
+    <text x="10" y="186" class="item">+ diffDays()</text>
+    <text x="10" y="204" class="item">+ modifyDates()</text>
+    <text x="10" y="220" class="item">+ formatRoomTypeLabel()</text>
+  </g>
+
+  <!-- CLASS: Store -->
+  <g transform="translate(700,375)">
+    <rect width="240" height="125" class="box"/>
+    <rect width="240" height="24" class="hdr"/>
+    <text x="120" y="16" text-anchor="middle" class="hdr-txt">Store (Data Layer)</text>
+    <text x="10" y="42" class="item">- useOracle : boolean</text>
+    <line x1="0" y1="50" x2="240" y2="50" class="sep"/>
+    <text x="10" y="68" class="item">+ getAvailability() / getRooms()</text>
+    <text x="10" y="86" class="item">+ createBooking()</text>
+    <text x="10" y="104" class="item">+ checkInBooking() / checkOutBooking()</text>
+    <text x="10" y="119" class="item">+ expirePastPendingBookings()</text>
+  </g>
+
+  <!-- CLASS: RoomConfig & Mailer -->
+  <g transform="translate(700,515)">
+    <rect width="240" height="82" class="box"/>
+    <rect width="240" height="22" class="hdr"/>
+    <text x="120" y="15" text-anchor="middle" class="hdr-txt">RoomConfig &amp; Mailer</text>
+    <text x="10" y="40" class="item">- room_type, price, total_rooms</text>
+    <text x="10" y="56" class="item">+ setRoomConfig()</text>
+    <text x="10" y="72" class="item">+ dispatchBookingEmail()</text>
+  </g>
+</svg>

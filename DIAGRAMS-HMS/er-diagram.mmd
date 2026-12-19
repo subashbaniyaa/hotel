@@ -1,0 +1,86 @@
+erDiagram
+    CUSTOMER ||--o{ BOOKING : "places"
+    ROOMS ||--o{ BOOKING : "assigned to"
+    ROOM_PRICES ||--o{ ROOMS : "categorizes"
+    BOOKING ||--|| RESERVATION : "has (1:1)"
+    BOOKING ||--|| PRICING : "calculates"
+    BOOKING ||--o{ PAYMENTS : "settles"
+    ROOM_PRICES ||--o{ RESERVATION : "sets rate"
+    BOOKING ||--o| REVIEW : "receives"
+    CUSTOMER ||--o{ REVIEW : "writes"
+    BOOKING ||--o{ EMAIL_NOTIFICATION : "triggers"
+
+    CUSTOMER {
+        int cid PK
+        string fullname
+        string email
+        string phone
+        int isadmin
+        int is_verified
+    }
+
+    BOOKING {
+        int id PK
+        int cid FK
+        int room_id FK
+        string status
+        timestamp checked_in_at
+        timestamp checked_out_at
+        string notes
+    }
+
+    ROOMS {
+        int room_id PK
+        string room_number
+        string room_type FK
+        int floor
+        string housekeeping_status
+    }
+
+    RESERVATION {
+        int id PK,FK
+        date start_date
+        date end_date
+        string room_type FK
+        int adults
+        int children
+    }
+
+    PRICING {
+        int pricing_id PK
+        int booking_id FK
+        int nights
+        decimal extra_charges
+        string payment_status
+        decimal total_price
+    }
+
+    PAYMENTS {
+        int payment_id PK
+        int booking_id FK
+        decimal amount
+        string payment_method
+        string status
+    }
+
+    ROOM_PRICES {
+        string room_type PK
+        decimal price
+        int total_rooms
+    }
+
+    REVIEW {
+        int review_id PK
+        int booking_id FK
+        int cid FK
+        int rating
+        string comment
+    }
+
+    EMAIL_NOTIFICATION {
+        int id PK
+        int booking_id FK
+        int cid FK
+        string event_type
+        string status
+    }

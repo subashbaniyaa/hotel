@@ -29,8 +29,21 @@ function dateToday (plusDays = 0) {
   return `${y}-${m}-${d}`;
 }
 
+function localDateFromIso (isoTimestamp) {
+  if (!isoTimestamp) return '';
+  if (typeof isoTimestamp === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoTimestamp)) {
+    return isoTimestamp;
+  }
+  const d = isoTimestamp instanceof Date ? isoTimestamp : new Date(isoTimestamp);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function isValidEmail (email) {
-  if (typeof email !== 'string' || email.length === 0 || Buffer.byteLength(email, 'utf8') > 50) {
+  if (typeof email !== 'string' || email.length === 0 || Buffer.byteLength(email, 'utf8') > 120) {
     return false;
   }
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -82,15 +95,25 @@ function formatTime12h (isoTimestamp) {
   return `${String(hours).padStart(2, '0')}:${mins} ${ampm}`;
 }
 
+function formatRoomTypeLabel (roomType) {
+  const lower = String(roomType || '').trim().toLowerCase();
+  if (lower === 'deluxe') return 'Deluxe';
+  if (lower === 'double') return 'Double';
+  if (lower === 'single') return 'Single';
+  return String(roomType || '');
+}
+
 function effectiveStatus (status, start, end) {
-  const upper = String(status || '').toUpperCase();
+  const upper = String(status || '').toUpperCase().trim();
   const today = dateToday(0);
+  if (upper === 'CHECKED_IN' || upper === 'CHECKED IN') {
+    return 'CHECKED IN';
+  }
+  if (upper === 'CHECKED_OUT' || upper === 'CHECKED OUT') {
+    return 'CHECKED OUT';
+  }
   if (upper === 'PENDING' && end && today > end) {
     return 'EXPIRED';
-  }
-  if (upper === 'CONFIRMED' && start && end) {
-    if (today > end) return 'CHECKED OUT';
-    if (today >= start && today <= end) return 'CHECKED IN';
   }
   return upper;
 }
@@ -159,11 +182,13 @@ module.exports = {
   escapeHtml,
   displayAlertV1,
   dateToday,
+  localDateFromIso,
   isValidEmail,
   passwordError,
   parseIsoDate,
   diffDays,
   formatTime12h,
+  formatRoomTypeLabel,
   effectiveStatus,
   round2,
   calculateBookingAmounts,

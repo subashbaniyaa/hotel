@@ -8,6 +8,7 @@ const {
   escapeHtml,
   displayAlertV1,
   dateToday,
+  localDateFromIso,
   isValidEmail,
   passwordError,
   parseIsoDate,
@@ -305,21 +306,26 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
     await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
     await dispatchUpcomingReminders().catch((e) => console.warn('Reminder check error:', e.message));
 
-    const [allBookings, allCustomer, roomPrices, roomInventory, settings, allReviews, allEmailLogs] = await Promise.all([
+    const [allBookings, allCustomer, roomPrices, roomInventory, settings, allReviews, allEmailLogs, allRooms, allPayments] = await Promise.all([
       store.getAllBookings(),
       store.getAllCustomers(),
       store.getRoomPrices(),
       store.getRoomInventory(),
       store.getSettings(),
       store.getAllReviews(),
-      store.getAllEmailLogs()
+      store.getAllEmailLogs(),
+      store.getRooms(),
+      store.getAllPayments()
     ]);
 
     const customerMap = new Map(allCustomer.map((c) => [c.cid, c]));
+    const bookingMap = new Map(allBookings.map((b) => [b.id, b]));
     const today = dateToday(0);
 
     let pendingReservation = 0;
     let confirmedReservation = 0;
+    let checkedInReservation = 0;
+    let checkedOutReservation = 0;
     let cancelledReservation = 0;
     let expiredReservation = 0;
     let confirmedRevenue = 0;
@@ -333,9 +339,29 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
         confirmedReservation++;
         confirmedRevenue = round2(confirmedRevenue + Number(b.total_price || 0));
         if (b.start === today) checkInsToday++;
+      } else if (st === 'CHECKED_IN') {
+        checkedInReservation++;
+        confirmedRevenue = round2(confirmedRevenue + Number(b.total_price || 0));
+        if ((b.checked_in_at && localDateFromIso(b.checked_in_at) === today) || b.start === today) checkInsToday++;
         if (b.end === today) checkOutsToday++;
+      } else if (st === 'CHECKED_OUT') {
+        checkedOutReservation++;
+        confirmedRevenue = round2(confirmedRevenue + Number(b.total_price || 0));
+        if (b.checked_out_at && localDateFromIso(b.checked_out_at) === today) checkOutsToday++;
       } else if (st === 'CANCELLED') cancelledReservation++;
       else if (st === 'EXPIRED') expiredReservation++;
+    }
+
+    let availableRoomsCount = 0;
+    let occupiedRoomsCount = 0;
+    let cleaningRoomsCount = 0;
+    let maintenanceRoomsCount = 0;
+    for (const rm of allRooms) {
+      const hk = String(rm.housekeeping_status || '').toUpperCase();
+      if (hk === 'AVAILABLE') availableRoomsCount++;
+      else if (hk === 'OCCUPIED') occupiedRoomsCount++;
+      else if (hk === 'NEEDS_CLEANING') cleaningRoomsCount++;
+      else if (hk === 'MAINTENANCE') maintenanceRoomsCount++;
     }
 
     res.render('admin', {
@@ -346,20 +372,30 @@ app.get(['/admin.php', '/admin'], async (req, res, next) => {
       allBookings,
       allCustomer,
       customerMap,
+      bookingMap,
+      allRooms,
+      availableRoomsCount,
+      occupiedRoomsCount,
+      cleaningRoomsCount,
+      maintenanceRoomsCount,
       totalCustomers: allCustomer.length,
       totalReservations: allBookings.length,
       pendingReservation,
       confirmedReservation,
+      checkedInReservation,
+      checkedOutReservation,
       cancelledReservation,
       expiredReservation,
       confirmedRevenue,
       checkInsToday,
       checkOutsToday,
+      todayStr: today,
       roomPrices,
       roomInventory,
       settings,
       allReviews,
       allEmailLogs,
+      allPayments,
       smtpConfigured: mailer.isSmtpConfigured(),
       effectiveStatus,
       diffDays,
@@ -593,8 +629,8 @@ app.post('/app/process_registration.php', requirePostCsrf, async (req, res, next
     if (!fullName || [...fullName].length > 100) {
       errors += displayAlertV1('Enter a full name of 1–100 characters.', 'warning');
     }
-    if (Buffer.byteLength(email, 'utf8') > 50 || [...phone].length > 25) {
-      errors += displayAlertV1('Email must be at most 50 bytes and phone at most 25 characters.', 'warning');
+    if (Buffer.byteLength(email, 'utf8') > 120 || [...phone].length > 25) {
+      errors += displayAlertV1('Email must be at most 120 bytes and phone at most 25 characters.', 'warning');
     }
     if (!email) {
       errors += displayAlertV1('Email address is required.', 'warning');
@@ -700,11 +736,10 @@ app.post('/app/process_reservation.php', requirePostCsrf, async (req, res, next)
       return sendBooking(false, 'Check the room type, guests and special requests (maximum 500 characters).');
     }
 
-    const [prices, inventory, settings, overlapping] = await Promise.all([
+    const [prices, availability, settings] = await Promise.all([
       store.getRoomPrices(),
-      store.getRoomInventory(),
-      store.getSettings(),
-      store.countOverlappingBookings(type, startRaw, endRaw)
+      store.getAvailability(startRaw, endRaw),
+      store.getSettings()
     ]);
 
     const key = type.toLowerCase();
@@ -713,8 +748,8 @@ app.post('/app/process_reservation.php', requirePostCsrf, async (req, res, next)
       return sendBooking(false, 'The room price is unavailable. Please contact the hotel.');
     }
 
-    const capacity = Number(inventory[key] || 0);
-    if (overlapping >= capacity) {
+    const availInfo = availability.rooms && availability.rooms[key];
+    if (!availInfo || availInfo.available <= 0) {
       return sendBooking(false, `No ${type} rooms are available for ${startRaw} to ${endRaw}. Please choose another room type or date range.`);
     }
 
@@ -855,23 +890,22 @@ app.post('/app/modify_booking.php', requirePostCsrf, async (req, res, next) => {
       });
     }
 
-    const [prices, inventory, settings, overlapping] = await Promise.all([
+    const [prices, availability, settings] = await Promise.all([
       store.getRoomPrices(),
-      store.getRoomInventory(),
-      store.getSettings(),
-      store.countOverlappingBookings(booking.type, startRaw, endRaw, booking.id)
+      store.getAvailability(startRaw, endRaw, booking.id),
+      store.getSettings()
     ]);
 
     const key = String(booking.type || '').toLowerCase();
     const rate = prices[key];
-    const capacity = Number(inventory[key] || 0);
+    const availInfo = availability.rooms && availability.rooms[key];
     if (!rate || rate <= 0) {
       return res.json({
         success: 'false',
         response: displayAlertV1('Room pricing is unavailable right now.', 'danger')
       });
     }
-    if (overlapping >= capacity) {
+    if (!availInfo || availInfo.available <= 0) {
       return res.json({
         success: 'false',
         response: displayAlertV1(`No ${escapeHtml(booking.type)} rooms are available for ${escapeHtml(startRaw)} to ${escapeHtml(endRaw)}.`, 'danger')
@@ -889,6 +923,7 @@ app.post('/app/modify_booking.php', requirePostCsrf, async (req, res, next) => {
       total_price: amounts.totalPrice
     });
 
+    const adjustedTotal = round2(amounts.totalPrice + Number(booking.extra_charges || 0));
     const updatedBooking = {
       ...booking,
       start: startRaw,
@@ -897,14 +932,14 @@ app.post('/app/modify_booking.php', requirePostCsrf, async (req, res, next) => {
       base_amount: amounts.baseAmount,
       discount_amount: amounts.discountAmount,
       tax_amount: amounts.taxAmount,
-      total_price: amounts.totalPrice
+      total_price: adjustedTotal
     };
     await mailer.dispatchBookingEmail(store, 'BOOKING_MODIFIED', { customer, booking: updatedBooking });
 
     return res.json({
       success: 'true',
       response: displayAlertV1(
-        `Reservation #${bookingId} updated to ${escapeHtml(startRaw)} – ${escapeHtml(endRaw)} (${nights} night(s), new total Rs. ${amounts.totalPrice.toFixed(2)}). This page will reload.`,
+        `Reservation #${bookingId} updated to ${escapeHtml(startRaw)} – ${escapeHtml(endRaw)} (${nights} night(s), new total Rs. ${adjustedTotal.toFixed(2)}). This page will reload.`,
         'success'
       )
     });
@@ -1076,7 +1111,7 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
           continue;
         }
         const current = String(booking.status || '').toUpperCase();
-        if (current === 'CONFIRMED') {
+        if (current === 'CONFIRMED' || current === 'CHECKED_IN' || current === 'CHECKED_OUT') {
           alreadyConfirmed++;
           continue;
         }
@@ -1085,8 +1120,12 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
           continue;
         }
         if (current === 'CANCELLED') {
-          const overlap = await store.countOverlappingBookings(booking.type, booking.start, booking.end, booking.id);
-          const cap = Number(inventory[String(booking.type || '').toLowerCase()] || 0);
+          const typeKey = String(booking.type || '').toLowerCase();
+          const [overlap, maint] = await Promise.all([
+            store.countOverlappingBookings(booking.type, booking.start, booking.end, booking.id),
+            store.getMaintenanceRoomCountByType(booking.type)
+          ]);
+          const cap = Math.max(0, Number(inventory[typeKey] || 0) - Number(maint || 0));
           if (overlap >= cap) {
             fullCount++;
             continue;
@@ -1130,14 +1169,22 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
       }
       let alreadyCancelled = 0;
       let expiredSkipped = 0;
+      let checkedInSkipped = 0;
       let successCount = 0;
       let errorCount = 0;
+      const rawReason = typeof req.body.cancellationReason === 'string' ? req.body.cancellationReason.trim() : '';
+      if ([...rawReason].length > 250) {
+        return res.send(displayAlertV1('Cancellation reason must not exceed 250 characters.', 'warning'));
+      }
+      const cancellationReason = rawReason || 'Cancelled by administrator';
       for (const id of items) {
         const booking = await store.getBookingById(id);
+        const stUpper = booking ? String(booking.status || '').toUpperCase() : '';
         if (!booking) errorCount++;
-        else if (String(booking.status || '').toUpperCase() === 'CANCELLED') alreadyCancelled++;
-        else if (String(booking.status || '').toUpperCase() === 'EXPIRED') expiredSkipped++;
-        else if (await store.updateBookingStatus(id, 'CANCELLED')) {
+        else if (stUpper === 'CANCELLED') alreadyCancelled++;
+        else if (stUpper === 'EXPIRED') expiredSkipped++;
+        else if (stUpper === 'CHECKED_IN' || stUpper === 'CHECKED_OUT') checkedInSkipped++;
+        else if (await store.updateBookingStatus(id, 'CANCELLED', cancellationReason)) {
           successCount++;
           const owner = await store.findCustomerByCid(booking.cid);
           if (owner) {
@@ -1148,8 +1195,11 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
           }
         } else errorCount++;
       }
-      if (alreadyCancelled > 0 && successCount === 0 && expiredSkipped === 0 && errorCount === 0) {
+      if (alreadyCancelled > 0 && successCount === 0 && expiredSkipped === 0 && checkedInSkipped === 0 && errorCount === 0) {
         return res.send(displayAlertV1('Already cancelled. No changes were made.', 'warning'));
+      }
+      if (checkedInSkipped > 0 && successCount === 0) {
+        return res.send(displayAlertV1('Checked-in or checked-out stays cannot be cancelled directly. Use Check Out instead.', 'warning'));
       }
       if (expiredSkipped > 0 && successCount === 0 && alreadyCancelled === 0) {
         return res.send(displayAlertV1('Selected reservation(s) have already expired past check-out.', 'warning'));
@@ -1157,6 +1207,7 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
       if (successCount > 0) {
         let msg = 'These reservations have been successfully <b>cancelled</b> and cancellation emails were sent. This page will reload to reflect changes.';
         if (alreadyCancelled > 0) msg += ` (${alreadyCancelled} reservation(s) were already cancelled and skipped.)`;
+        if (checkedInSkipped > 0) msg += ` (${checkedInSkipped} active/completed stay(s) skipped.)`;
         if (expiredSkipped > 0) msg += ` (${expiredSkipped} expired reservation(s) skipped.)`;
         if (errorCount > 0) msg += ` ${errorCount} selection(s) could not be found or updated.`;
         return res.send(displayAlertV1(msg, 'info'));
@@ -1177,7 +1228,7 @@ app.post('/app/admin/manage_reservation.php', requireAdmin, async (req, res, nex
       if (successCount > 0) {
         let msg = `${successCount} reservation(s) have been successfully <b>deleted</b>. This page will reload to reflect changes.`;
         if (errorCount > 0) msg += ` ${errorCount} selection(s) could not be found or deleted.`;
-        return res.send(displayAlertV1(msg, 'danger'));
+        return res.send(displayAlertV1(msg, 'success'));
       }
       return res.send(displayAlertV1('There must be an error processing your request. Please try again later.', 'danger'));
     }
@@ -1273,10 +1324,10 @@ app.post('/app/admin/manage_room_prices.php', requireAdmin, async (req, res, nex
     const prices = {};
     for (const type of ['deluxe', 'double', 'single']) {
       const parsed = Number(req.body[type]);
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10000000) {
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 10000000) {
         return res.send(displayAlertV1('Each room price must be between 1 and 10,000,000.', 'danger'));
       }
-      prices[type] = parsed;
+      prices[type] = round2(parsed);
     }
 
     const [currentInventory, currentSettings] = await Promise.all([
@@ -1311,11 +1362,14 @@ app.post('/app/admin/manage_room_prices.php', requireAdmin, async (req, res, nex
       return res.send(displayAlertV1('Discount must be 0–90% and tax must be 0–50%.', 'danger'));
     }
 
-    await store.setRoomConfig({
+    const cfgResult = await store.setRoomConfig({
       prices,
       inventory,
       settings: { deluxeDiscountPct, taxPct }
     });
+    if (cfgResult && cfgResult.ok === false) {
+      return res.send(displayAlertV1(escapeHtml(cfgResult.error), 'danger'));
+    }
 
     return res.send(displayAlertV1('Room prices and settings updated successfully. This page will reload.', 'success'));
   } catch (err) {
@@ -1345,6 +1399,244 @@ app.post('/app/admin/delete_review.php', requireAdmin, async (req, res, next) =>
       return res.send(displayAlertV1('Review deleted successfully. This page will reload.', 'success'));
     }
     return res.send(displayAlertV1('Review not found.', 'danger'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/app/admin/available_rooms.php', async (req, res, next) => {
+  try {
+    if (!(await isAdminSession(req.session))) {
+      return res.status(403).json({ error: 'Administrator access required.' });
+    }
+    const bookingId = parseInt(String(req.query.bookingId || ''), 10) || 0;
+    const booking = bookingId > 0 ? await store.getBookingById(bookingId) : null;
+    if (!booking) {
+      return res.status(404).json({ error: 'Reservation not found.' });
+    }
+    const allRooms = await store.getRooms();
+    const matchingRooms = allRooms.filter(
+      (r) => String(r.room_type || '').toLowerCase() === String(booking.type || '').toLowerCase()
+    );
+    const availableRooms = matchingRooms.filter((r) => r.housekeeping_status === 'AVAILABLE');
+    return res.json({
+      booking: {
+        id: booking.id,
+        type: booking.type,
+        start: booking.start,
+        end: booking.end,
+        status: booking.status,
+        notes: booking.notes || ''
+      },
+      availableRooms,
+      matchingRooms
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/checkin_booking.php', requireAdmin, async (req, res, next) => {
+  try {
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const roomId = parseInt(req.body.roomId, 10) || 0;
+    const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : null;
+    if (bookingId <= 0 || roomId <= 0) {
+      return res.send(displayAlertV1('Select a valid reservation and room number to check in.', 'danger'));
+    }
+    if (notes && [...notes].length > 500) {
+      return res.send(displayAlertV1('Front-desk note must not exceed 500 characters.', 'danger'));
+    }
+
+    const allowEarly = req.body.allowEarly === 'true' || req.body.allowEarly === '1' || req.body.allowEarly === true;
+    const result = await store.checkInBooking(bookingId, roomId, notes, { allowEarly });
+    if (!result.ok) {
+      const alertType = result.code === 'EARLY_CHECKIN' ? 'warning' : 'danger';
+      return res.send(displayAlertV1(escapeHtml(result.error), alertType));
+    }
+
+    const owner = await store.findCustomerByCid(result.booking.cid);
+    if (owner) {
+      await mailer.dispatchBookingEmail(store, 'BOOKING_CHECKED_IN', {
+        customer: owner,
+        booking: result.booking
+      });
+    }
+
+    return res.send(displayAlertV1(
+      `Reservation #${bookingId} checked in to <b>Room ${escapeHtml(result.booking.room_number)}</b>. This page will reload.`,
+      'success'
+    ));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/swap_room.php', requireAdmin, async (req, res, next) => {
+  try {
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const newRoomId = parseInt(req.body.newRoomId, 10) || 0;
+    const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : null;
+    if (bookingId <= 0 || newRoomId <= 0) {
+      return res.send(displayAlertV1('Select a valid checked-in reservation and destination room.', 'danger'));
+    }
+    if (notes && [...notes].length > 500) {
+      return res.send(displayAlertV1('Transfer note must not exceed 500 characters.', 'danger'));
+    }
+    const result = await store.swapBookingRoom(bookingId, newRoomId, notes);
+    if (!result.ok) {
+      return res.send(displayAlertV1(escapeHtml(result.error), 'danger'));
+    }
+    return res.send(displayAlertV1(
+      `Reservation #${bookingId} transferred from <b>Room ${escapeHtml(result.oldRoomNumber || '—')}</b> to <b>Room ${escapeHtml(result.newRoomNumber || result.booking.room_number)}</b>. Previous room marked as Needs Cleaning. This page will reload.`,
+      'success'
+    ));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/checkout_booking.php', requireAdmin, async (req, res, next) => {
+  try {
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const rawExtra = req.body.extraCharges === undefined || req.body.extraCharges === '' ? 0 : Number(req.body.extraCharges);
+    const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : null;
+    const paymentStatus = req.body.paymentStatus ? String(req.body.paymentStatus).toUpperCase().trim() : undefined;
+    const paymentMethod = req.body.paymentMethod ? String(req.body.paymentMethod).toUpperCase().trim() : 'CASH';
+    const transactionRef = typeof req.body.transactionRef === 'string' ? req.body.transactionRef.trim() : '';
+    const rawPayAmount = req.body.paymentAmount === undefined || req.body.paymentAmount === '' ? null : Number(req.body.paymentAmount);
+
+    if (bookingId <= 0) {
+      return res.send(displayAlertV1('Invalid reservation ID.', 'danger'));
+    }
+    if (!Number.isFinite(rawExtra) || rawExtra < 0 || rawExtra > 1000000) {
+      return res.send(displayAlertV1('Extra charges must be between 0 and 1,000,000.', 'danger'));
+    }
+    if (notes && [...notes].length > 500) {
+      return res.send(displayAlertV1('Front-desk note must not exceed 500 characters.', 'danger'));
+    }
+    if (paymentStatus && !['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'].includes(paymentStatus)) {
+      return res.send(displayAlertV1('Select a valid payment status.', 'danger'));
+    }
+    if (!['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'].includes(paymentMethod)) {
+      return res.send(displayAlertV1('Select a valid payment method.', 'danger'));
+    }
+    if (rawPayAmount !== null && (!Number.isFinite(rawPayAmount) || rawPayAmount < 0 || rawPayAmount > 10000000)) {
+      return res.send(displayAlertV1('Payment amount must be between 0 and 10,000,000.', 'danger'));
+    }
+    if ([...transactionRef].length > 100) {
+      return res.send(displayAlertV1('Transaction reference must not exceed 100 characters.', 'danger'));
+    }
+
+    const result = await store.checkOutBooking(bookingId, {
+      extraCharges: rawExtra,
+      notes,
+      paymentStatus,
+      paymentMethod,
+      transactionRef,
+      paymentAmount: rawPayAmount
+    });
+    if (!result.ok) {
+      return res.send(displayAlertV1(escapeHtml(result.error), 'danger'));
+    }
+
+    const owner = await store.findCustomerByCid(result.booking.cid);
+    if (owner) {
+      await mailer.dispatchBookingEmail(store, 'BOOKING_CHECKED_OUT', {
+        customer: owner,
+        booking: result.booking
+      });
+    }
+
+    const timingLabel = result.timing === 'EARLY'
+      ? ' (Early check-out)'
+      : (result.timing === 'LATE' ? ' (Late check-out)' : '');
+    const roomMsg = result.booking.room_number
+      ? ` Room ${escapeHtml(result.booking.room_number)} marked as <b>Needs Cleaning</b>.`
+      : '';
+    const payMsg = result.booking.payment_status
+      ? ` Payment: <b>${escapeHtml(result.booking.payment_status)}</b>.`
+      : '';
+    return res.send(displayAlertV1(
+      `Reservation #${bookingId} checked out${timingLabel}.${roomMsg}${payMsg} This page will reload.`,
+      'success'
+    ));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/app/admin/payments.php', async (req, res, next) => {
+  try {
+    if (!(await isAdminSession(req.session))) {
+      return res.status(403).json({ error: 'Administrator access required.' });
+    }
+    const payments = await store.getAllPayments();
+    return res.json({ payments });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/record_payment.php', requireAdmin, async (req, res, next) => {
+  try {
+    const bookingId = parseInt(req.body.bookingId, 10) || 0;
+    const amount = Number(req.body.amount);
+    const method = String(req.body.method || 'CASH').toUpperCase().trim();
+    const status = String(req.body.status || 'PAID').toUpperCase().trim();
+    const transactionRef = typeof req.body.transactionRef === 'string' ? req.body.transactionRef.trim() : '';
+
+    if (bookingId <= 0) {
+      return res.send(displayAlertV1('Select a valid reservation.', 'danger'));
+    }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+      return res.send(displayAlertV1('Payment amount must be greater than 0 and at most 10,000,000.', 'danger'));
+    }
+    if (!['CASH', 'CARD', 'ESEWA', 'KHALTI', 'BANK_TRANSFER'].includes(method)) {
+      return res.send(displayAlertV1('Select a valid payment method.', 'danger'));
+    }
+    if (!['PARTIAL', 'PAID', 'REFUNDED'].includes(status)) {
+      return res.send(displayAlertV1('Select a valid payment status (PAID, PARTIAL, or REFUNDED).', 'danger'));
+    }
+    if ([...transactionRef].length > 100) {
+      return res.send(displayAlertV1('Transaction reference must not exceed 100 characters.', 'danger'));
+    }
+
+    const result = await store.recordPayment({
+      booking_id: bookingId,
+      amount: round2(amount),
+      method,
+      transaction_ref: transactionRef,
+      status
+    });
+    if (!result.ok) {
+      return res.send(displayAlertV1(escapeHtml(result.error), 'danger'));
+    }
+
+    return res.send(displayAlertV1(
+      `Payment of <b>Rs. ${round2(amount).toFixed(2)}</b> (${escapeHtml(method)}) recorded for Reservation #${bookingId}. Status: <b>${escapeHtml(result.payment_status)}</b>. This page will reload.`,
+      'success'
+    ));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/app/admin/manage_room_status.php', requireAdmin, async (req, res, next) => {
+  try {
+    const roomId = parseInt(req.body.roomId, 10) || 0;
+    const housekeepingStatus = String(req.body.housekeepingStatus || '').toUpperCase().trim();
+    if (roomId <= 0 || !['AVAILABLE', 'NEEDS_CLEANING', 'MAINTENANCE'].includes(housekeepingStatus)) {
+      return res.send(displayAlertV1('Select a valid room and housekeeping status.', 'danger'));
+    }
+    const result = await store.updateRoomHousekeepingStatus(roomId, housekeepingStatus);
+    if (!result.ok) {
+      return res.send(displayAlertV1(escapeHtml(result.error), 'danger'));
+    }
+    return res.send(displayAlertV1(
+      `Room <b>${escapeHtml(result.room_number)}</b> status updated to <b>${escapeHtml(result.housekeeping_status.replace('_', ' '))}</b>. This page will reload.`,
+      'success'
+    ));
   } catch (err) {
     next(err);
   }
@@ -1384,7 +1676,7 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
     ]);
     const customerMap = new Map(customers.map((c) => [c.cid, c]));
     const lines = [
-      ['ID', 'Customer Email', 'Check-In', 'Check-Out', 'Room Type', 'Nights', 'Adults', 'Children', 'Status', 'Base Amount', 'Discount', 'Tax', 'Total', 'Remark', 'Booked At'].map(toCsvCell).join(',')
+      ['ID', 'Customer Email', 'Check-In', 'Check-Out', 'Room Type', 'Room #', 'Nights', 'Adults', 'Children', 'Status', 'Payment Status', 'Checked In At', 'Checked Out At', 'Base Amount', 'Discount', 'Tax', 'Extra Charges', 'Total', 'Remark', 'Booked At'].map(toCsvCell).join(',')
     ];
     for (const b of bookings) {
       const owner = customerMap.get(b.cid);
@@ -1394,13 +1686,18 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
         b.start,
         b.end,
         b.type,
+        b.room_number || '',
         b.nights,
         b.adults,
         b.children,
         effectiveStatus(b.status, b.start, b.end),
+        b.payment_status || 'UNPAID',
+        b.checked_in_at || '',
+        b.checked_out_at || '',
         Number(b.base_amount || 0).toFixed(2),
         Number(b.discount_amount || 0).toFixed(2),
         Number(b.tax_amount || 0).toFixed(2),
+        Number(b.extra_charges || 0).toFixed(2),
         Number(b.total_price || 0).toFixed(2),
         b.notes || '',
         b.timestamp || ''
