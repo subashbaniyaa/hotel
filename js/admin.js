@@ -932,6 +932,19 @@ $(document).ready(function () {
     $('#restaurantAlert').empty().prepend(makeAlertHtml(msg, type));
   }
 
+  function parseJsonResponse (raw) {
+    if (raw && typeof raw === 'object') return raw;
+    if (typeof raw === 'string') {
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    }
+    return null;
+  }
+
+  function extractAjaxError (xhr, fallback) {
+    let parsed = (xhr && xhr.responseJSON) || parseJsonResponse(xhr && xhr.responseText);
+    return (parsed && parsed.error) || fallback;
+  }
+
   // ---- RESTAURANT: Update Order Status / Payment ----
   $(document).on('click', '.update-food-order-btn', function () {
     let btn = $(this);
@@ -941,7 +954,9 @@ $(document).ready(function () {
     if (nextStatus === 'CANCELLED' && btn.attr('data-confirmed') !== '1') {
       btn.attr('data-confirmed', '1').text('Confirm Cancel');
       setTimeout(function () {
-        btn.attr('data-confirmed', '0').text('Cancel');
+        if (btn.attr('data-confirmed') === '1' && !btn.prop('disabled')) {
+          btn.attr('data-confirmed', '0').text('Cancel');
+        }
       }, 4000);
       return;
     }
@@ -952,8 +967,10 @@ $(document).ready(function () {
     $.ajax({
       url: 'app/admin/update_food_order.php',
       type: 'post',
+      dataType: 'json',
       data: payload
-    }).done(function (res) {
+    }).done(function (rawRes) {
+      let res = parseJsonResponse(rawRes);
       if (res && res.ok) {
         appendRestaurantAlert(res.message || ('Order #' + orderId + ' updated.'), 'success');
         setTimeout(location.reload.bind(location), 1400);
@@ -963,7 +980,7 @@ $(document).ready(function () {
       }
     }).fail(function (xhr) {
       btn.prop('disabled', false);
-      let msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Network error while updating order.';
+      let msg = extractAjaxError(xhr, 'Network error while updating order.');
       appendRestaurantAlert(msg, 'danger');
     });
   });
@@ -1047,9 +1064,11 @@ $(document).ready(function () {
     $.ajax({
       url: 'app/admin/toggle_menu_item.php',
       type: 'post',
+      dataType: 'json',
       data: { itemId: itemId, isAvailable: nextAvailable }
-    }).done(function (res) {
-      if (res && res.ok) {
+    }).done(function (rawRes) {
+      let res = parseJsonResponse(rawRes);
+      if (res && res.ok && res.item) {
         let nowAvail = Number(res.item.is_available) === 1;
         btn.attr('data-next-available', nowAvail ? '0' : '1')
           .toggleClass('btn-outline-success', nowAvail)
@@ -1061,9 +1080,9 @@ $(document).ready(function () {
         appendRestaurantAlert((res && res.error) || 'Could not update availability.', 'danger');
         btn.prop('disabled', false);
       }
-    }).fail(function () {
+    }).fail(function (xhr) {
       btn.prop('disabled', false);
-      appendRestaurantAlert('Network error while updating availability.', 'danger');
+      appendRestaurantAlert(extractAjaxError(xhr, 'Network error while updating availability.'), 'danger');
     });
   });
 
@@ -1082,8 +1101,10 @@ $(document).ready(function () {
     $.ajax({
       url: 'app/admin/delete_menu_item.php',
       type: 'post',
+      dataType: 'json',
       data: { itemId: itemId }
-    }).done(function (res) {
+    }).done(function (rawRes) {
+      let res = parseJsonResponse(rawRes);
       $('#deleteMenuItemModal').modal('hide');
       if (res && res.ok) {
         appendRestaurantAlert('Menu item deleted. This page will reload.', 'success');
@@ -1095,8 +1116,88 @@ $(document).ready(function () {
     }).fail(function (xhr) {
       btn.prop('disabled', false);
       $('#deleteMenuItemModal').modal('hide');
-      let msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Network error while deleting menu item.';
+      let msg = extractAjaxError(xhr, 'Network error while deleting menu item.');
       appendRestaurantAlert(msg, 'danger');
     });
   });
+
+  // ---- LIVE NOTIFICATION BADGES ----
+  (function initAdminLiveBadges () {
+    let nav = $('#adminSectionNav');
+    if (!nav.length) return;
+    let baseTitle = document.title;
+    let lastPendingRes = parseInt(nav.attr('data-pending-reservations'), 10) || 0;
+    let lastPendingFood = parseInt(nav.attr('data-pending-food'), 10) || 0;
+    let polling = false;
+
+    function updateTabTitle (pRes, pFood) {
+      let total = pRes + pFood;
+      document.title = total > 0 ? ('(' + total + ') ' + baseTitle) : baseTitle;
+    }
+
+    function updatePendingBadge ($el, pendingCount, totalCount, badgeClass, singularLabel) {
+      if (!$el.length) return;
+      if (pendingCount > 0) {
+        $el.removeClass('text-muted small badge-danger badge-warning badge-pill')
+          .addClass('badge badge-pill ' + badgeClass)
+          .attr('title', pendingCount + ' pending ' + singularLabel + (pendingCount === 1 ? '' : 's'))
+          .text(String(pendingCount));
+      } else {
+        $el.removeClass('badge badge-pill badge-danger badge-warning')
+          .addClass('text-muted small')
+          .removeAttr('title')
+          .text(String(totalCount));
+      }
+    }
+
+    function showLiveNotice (newRes, newFood) {
+      let parts = [];
+      if (newRes > 0) parts.push(newRes + ' new pending reservation' + (newRes === 1 ? '' : 's'));
+      if (newFood > 0) parts.push(newFood + ' new pending food order' + (newFood === 1 ? '' : 's'));
+      if (!parts.length) return;
+      let $box = $('#adminLiveNotice');
+      let $alert = $('<div>').addClass('alert alert-info alert-dismissible fade show d-flex align-items-center justify-content-between flex-wrap mb-0 py-2');
+      let $msg = $('<span>').addClass('small mr-2').text('New activity: ' + parts.join(' and ') + '.');
+      let $actions = $('<span>').addClass('mt-1 mt-sm-0');
+      let $refreshBtn = $('<button type="button">').addClass('btn btn-sm btn-primary mr-2').text('Refresh');
+      $refreshBtn.on('click', function () { window.location.reload(); });
+      let $closeBtn = $('<button type="button" class="close position-static p-0 ml-1" data-dismiss="alert" aria-label="Close"><span>&times;</span></button>');
+      $actions.append($refreshBtn).append($closeBtn);
+      $alert.append($msg).append($actions);
+      $box.empty().append($alert).show();
+    }
+
+    function pollLiveCounts () {
+      if (polling || document.visibilityState === 'hidden') return;
+      polling = true;
+      $.getJSON('app/admin/live_counts.php').done(function (data) {
+        if (!data || !data.ok) return;
+        let pRes = Number(data.pendingReservations) || 0;
+        let pFood = Number(data.pendingFoodOrders) || 0;
+
+        updatePendingBadge($('#navBadgeReservations'), pRes, Number(data.totalReservations) || 0, 'badge-danger', 'reservation');
+        updatePendingBadge($('#navBadgeRestaurant'), pFood, Number(data.totalFoodOrders) || 0, 'badge-warning', 'food order');
+        $('#navBadgeCustomers').text(String(Number(data.totalCustomers) || 0));
+        $('#navBadgeHousekeeping').text(String(Number(data.totalRooms) || 0));
+        $('#navBadgePayments').text(String(Number(data.totalPayments) || 0));
+        $('#navBadgeReviews').text(String(Number(data.totalReviews) || 0));
+        $('#navBadgeEmails').text(String(Number(data.totalEmailLogs) || 0));
+
+        updateTabTitle(pRes, pFood);
+        if (pRes > lastPendingRes || pFood > lastPendingFood) {
+          showLiveNotice(Math.max(0, pRes - lastPendingRes), Math.max(0, pFood - lastPendingFood));
+        }
+        lastPendingRes = pRes;
+        lastPendingFood = pFood;
+      }).always(function () {
+        polling = false;
+      });
+    }
+
+    updateTabTitle(lastPendingRes, lastPendingFood);
+    setInterval(pollLiveCounts, 10000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') pollLiveCounts();
+    });
+  })();
 });

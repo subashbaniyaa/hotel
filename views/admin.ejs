@@ -35,7 +35,7 @@
                         <a class="text-white" href="sign-in.php">Sign in</a> <span class="text-white">or</span>
                         <a href="register.php" class="text-white">Register </a>
                     </h4>
-                    <p class="text-muted">Log in so you can take advantage with our hotel room prices.</p>
+                    <p class="text-muted">Log in so you can take advantage of our hotel room prices.</p>
                     <% } %>
                 </div>
             </div>
@@ -65,7 +65,9 @@
                     <div class="card-header bg-white text-muted small text-uppercase py-2" style="letter-spacing: 0.05em;">
                         Sections
                     </div>
-                    <div class="list-group list-group-flush" id="adminSectionNav" role="tablist">
+                    <div class="list-group list-group-flush" id="adminSectionNav" role="tablist"
+                         data-pending-reservations="<%= pendingReservation %>"
+                         data-pending-food="<%= pendingFoodOrders %>">
                         <a class="list-group-item list-group-item-action active d-flex justify-content-between align-items-center"
                            id="overview-tab" data-toggle="tab" href="#overview" role="tab" aria-controls="overview" aria-selected="true">
                             <span><i class="fas fa-th-large fa-fw mr-2 text-muted"></i>Overview</span>
@@ -73,12 +75,16 @@
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="reservation-tab" data-toggle="tab" href="#reservation" role="tab" aria-controls="reservation" aria-selected="false">
                             <span><i class="fas fa-calendar-check fa-fw mr-2 text-muted"></i>Reservations</span>
-                            <span class="text-muted small"><%= totalReservations %></span>
+                            <% if (pendingReservation > 0) { %>
+                                <span id="navBadgeReservations" class="badge badge-danger badge-pill" title="<%= pendingReservation %> pending reservation(s)"><%= pendingReservation %></span>
+                            <% } else { %>
+                                <span id="navBadgeReservations" class="text-muted small"><%= totalReservations %></span>
+                            <% } %>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="customers-tab" data-toggle="tab" href="#customers" role="tab" aria-controls="customers" aria-selected="false">
                             <span><i class="fas fa-users fa-fw mr-2 text-muted"></i>Customers</span>
-                            <span class="text-muted small"><%= totalCustomers %></span>
+                            <span id="navBadgeCustomers" class="text-muted small"><%= totalCustomers %></span>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="roomprices-tab" data-toggle="tab" href="#roomprices" role="tab" aria-controls="roomprices" aria-selected="false">
@@ -87,31 +93,31 @@
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="housekeeping-tab" data-toggle="tab" href="#housekeeping" role="tab" aria-controls="housekeeping" aria-selected="false">
                             <span><i class="fas fa-door-open fa-fw mr-2 text-muted"></i>Housekeeping</span>
-                            <span class="text-muted small"><%= allRooms ? allRooms.length : 0 %></span>
+                            <span id="navBadgeHousekeeping" class="text-muted small"><%= allRooms ? allRooms.length : 0 %></span>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="payments-tab" data-toggle="tab" href="#payments" role="tab" aria-controls="payments" aria-selected="false">
                             <span><i class="fas fa-receipt fa-fw mr-2 text-muted"></i>Payments</span>
-                            <span class="text-muted small"><%= allPayments ? allPayments.length : 0 %></span>
+                            <span id="navBadgePayments" class="text-muted small"><%= allPayments ? allPayments.length : 0 %></span>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="restaurant-tab" data-toggle="tab" href="#restaurant" role="tab" aria-controls="restaurant" aria-selected="false">
                             <span><i class="fas fa-utensils fa-fw mr-2 text-muted"></i>Restaurant</span>
                             <% if (pendingFoodOrders > 0) { %>
-                                <span class="badge badge-warning"><%= pendingFoodOrders %></span>
+                                <span id="navBadgeRestaurant" class="badge badge-warning badge-pill" title="<%= pendingFoodOrders %> pending food order(s)"><%= pendingFoodOrders %></span>
                             <% } else { %>
-                                <span class="text-muted small"><%= allFoodOrders ? allFoodOrders.length : 0 %></span>
+                                <span id="navBadgeRestaurant" class="text-muted small"><%= allFoodOrders ? allFoodOrders.length : 0 %></span>
                             <% } %>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="reviews-tab" data-toggle="tab" href="#reviews" role="tab" aria-controls="reviews" aria-selected="false">
                             <span><i class="fas fa-star fa-fw mr-2 text-muted"></i>Guest Reviews</span>
-                            <span class="text-muted small"><%= allReviews ? allReviews.length : 0 %></span>
+                            <span id="navBadgeReviews" class="text-muted small"><%= allReviews ? allReviews.length : 0 %></span>
                         </a>
                         <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                            id="emails-tab" data-toggle="tab" href="#emails" role="tab" aria-controls="emails" aria-selected="false">
                             <span><i class="fas fa-envelope fa-fw mr-2 text-muted"></i>Notifications</span>
-                            <span class="text-muted small"><%= allEmailLogs ? allEmailLogs.length : 0 %></span>
+                            <span id="navBadgeEmails" class="text-muted small"><%= allEmailLogs ? allEmailLogs.length : 0 %></span>
                         </a>
                     </div>
                 </div>
@@ -119,6 +125,7 @@
 
             <!-- Active Section Content -->
             <div class="col-lg-9 col-xl-10" id="tableContainer">
+                <div id="adminLiveNotice" class="mb-3" style="display: none;"></div>
                 <div class="tab-content" id="adminTabContent">
 
                     <!-- Section 1: Statistical Overview -->
@@ -1406,7 +1413,7 @@
                     </div>
                     <div class="form-group">
                         <label for="menuItemDescription">Description</label>
-                        <textarea class="form-control" id="menuItemDescription" rows="2" maxlength="300" placeholder="Short description of ingredients or serving style"></textarea>
+                        <textarea class="form-control" id="menuItemDescription" rows="2" maxlength="250" placeholder="Short description of ingredients or serving style"></textarea>
                     </div>
                     <div class="form-row">
                         <div class="form-group col-6 mb-0">

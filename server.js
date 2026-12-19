@@ -1874,6 +1874,36 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
       return res.send(lines.join('\r\n'));
     }
 
+    if (exportType === 'food_orders') {
+      const orders = await store.getAllFoodOrders();
+      const foodLines = [
+        ['Order ID', 'Booking ID', 'Room #', 'Guest', 'Service', 'Billing Mode', 'Order Status', 'Payment Status', 'Posted To Room', 'Items', 'Subtotal', 'Tax', 'Total', 'Notes', 'Ordered At'].map(toCsvCell).join(',')
+      ];
+      for (const fo of orders) {
+        const itemsText = (fo.items || []).map((it) => `${it.quantity}x ${it.item_name}`).join('; ');
+        foodLines.push([
+          fo.order_id,
+          fo.booking_id || '',
+          fo.room_number || '',
+          fo.guest_name || '',
+          fo.service_type,
+          fo.billing_mode,
+          fo.status,
+          fo.payment_status,
+          fo.posted_to_room ? 'YES' : 'NO',
+          itemsText,
+          Number(fo.subtotal || 0).toFixed(2),
+          Number(fo.tax_amount || 0).toFixed(2),
+          Number(fo.total_amount || 0).toFixed(2),
+          fo.notes || '',
+          fo.created_at || ''
+        ].map(toCsvCell).join(','));
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="hotel-heritage-food-orders.csv"');
+      return res.send(foodLines.join('\r\n'));
+    }
+
     await processExpiredPendingBookings().catch((e) => console.warn('Expiry check error:', e.message));
 
     const [bookings, customers] = await Promise.all([
@@ -1908,35 +1938,6 @@ app.get('/app/admin/export_csv.php', async (req, res, next) => {
         b.notes || '',
         b.timestamp || ''
       ].map(toCsvCell).join(','));
-    }
-    if (exportType === 'food_orders') {
-      const orders = await store.getAllFoodOrders();
-      const lines = [
-        ['Order ID', 'Booking ID', 'Room #', 'Guest', 'Service', 'Billing Mode', 'Order Status', 'Payment Status', 'Posted To Room', 'Items', 'Subtotal', 'Tax', 'Total', 'Notes', 'Ordered At'].map(toCsvCell).join(',')
-      ];
-      for (const fo of orders) {
-        const itemsText = (fo.items || []).map((it) => `${it.quantity}x ${it.item_name}`).join('; ');
-        lines.push([
-          fo.order_id,
-          fo.booking_id || '',
-          fo.room_number || '',
-          fo.guest_name || '',
-          fo.service_type,
-          fo.billing_mode,
-          fo.status,
-          fo.payment_status,
-          fo.posted_to_room ? 'YES' : 'NO',
-          itemsText,
-          Number(fo.subtotal || 0).toFixed(2),
-          Number(fo.tax_amount || 0).toFixed(2),
-          Number(fo.total_amount || 0).toFixed(2),
-          fo.notes || '',
-          fo.created_at || ''
-        ].map(toCsvCell).join(','));
-      }
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="hotel-heritage-food-orders.csv"');
-      return res.send(lines.join('\r\n'));
     }
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -2061,18 +2062,22 @@ app.post('/app/place_food_order.php', requirePostCsrf, async (req, res, next) =>
       items: orderItems
     });
 
-    // Log in-app notification for guest receipt visibility
+    // Log in-app notification for guest receipt visibility (non-fatal after order commit)
     const itemsSummary = orderItems.map((i) => `${i.quantity}x ${i.item_name}`).join(', ');
-    await store.createEmailLog({
-      booking_id: booking.id,
-      cid: customer.cid,
-      recipient_email: customer.email,
-      event_type: 'FOOD_ORDER_PLACED',
-      subject: `Food Order #${order.order_id} Received (${booking.room_number ? 'Room ' + booking.room_number : 'Hotel Heritage'})`,
-      body: `Order #${order.order_id} (${serviceType.replace('_', ' ')})\nItems: ${itemsSummary}\nSubtotal: Rs. ${subtotal.toFixed(2)}\nTax (${taxPct}%): Rs. ${taxAmount.toFixed(2)}\nTotal: Rs. ${totalAmount.toFixed(2)}\nBilling: ${billingMode === 'ROOM_BILL' ? 'Added to Room Bill when served' : 'Pay Separately (Cash/QR)'}`,
-      delivery_mode: 'in_app',
-      status: 'LOGGED'
-    });
+    try {
+      await store.createEmailLog({
+        booking_id: booking.id,
+        cid: customer.cid,
+        recipient_email: customer.email,
+        event_type: 'FOOD_ORDER_PLACED',
+        subject: `Food Order #${order.order_id} Received (${booking.room_number ? 'Room ' + booking.room_number : 'Hotel Heritage'})`,
+        body: `Order #${order.order_id} (${serviceType.replace('_', ' ')})\nItems: ${itemsSummary}\nSubtotal: Rs. ${subtotal.toFixed(2)}\nTax (${taxPct}%): Rs. ${taxAmount.toFixed(2)}\nTotal: Rs. ${totalAmount.toFixed(2)}\nBilling: ${billingMode === 'ROOM_BILL' ? 'Added to Room Bill when served' : 'Pay Separately (Cash/QR)'}`,
+        delivery_mode: 'in_app',
+        status: 'LOGGED'
+      });
+    } catch (logErr) {
+      console.warn('Food order receipt log error:', logErr.message);
+    }
 
     return res.json({ ok: true, order });
   } catch (err) {
@@ -2189,6 +2194,44 @@ app.post('/app/admin/update_food_order.php', requireAdmin, async (req, res, next
       ? `Order #${orderId} served and Rs. ${result.postedAmount.toFixed(2)} added to Room ${result.order.room_number || '#' + result.order.booking_id} bill.`
       : `Order #${orderId} updated.`;
     return res.json({ ok: true, message: msg, postedAmount: result.postedAmount || 0, order: result.order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/app/admin/live_counts.php', async (req, res, next) => {
+  try {
+    if (!(await isAdminSession(req.session))) {
+      return res.status(403).json({ ok: false, error: 'Administrator access required.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const [bookings, foodOrders, customers, rooms, payments, reviews, emailLogs] = await Promise.all([
+      store.getAllBookings(),
+      store.getAllFoodOrders(),
+      store.getAllCustomers(),
+      store.getRooms(),
+      store.getAllPayments(),
+      store.getAllReviews(),
+      store.getAllEmailLogs()
+    ]);
+    const pendingReservations = bookings.filter(
+      (b) => effectiveStatus(b.status, b.start, b.end) === 'PENDING'
+    ).length;
+    const pendingFoodOrders = foodOrders.filter(
+      (fo) => String(fo.status || '').toUpperCase() === 'PENDING'
+    ).length;
+    return res.json({
+      ok: true,
+      pendingReservations,
+      totalReservations: bookings.length,
+      pendingFoodOrders,
+      totalFoodOrders: foodOrders.length,
+      totalCustomers: customers.length,
+      totalRooms: rooms.length,
+      totalPayments: payments.length,
+      totalReviews: reviews.length,
+      totalEmailLogs: emailLogs.length
+    });
   } catch (err) {
     next(err);
   }

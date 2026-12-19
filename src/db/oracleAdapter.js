@@ -1343,7 +1343,7 @@ const oracleStore = {
     const vegFlag = Number(is_veg) ? 1 : 0;
     const availFlag = Number(is_available) ? 1 : 0;
 
-    return withConnection(async (conn) => {
+    const outcome = await withConnection(async (conn) => {
       if (item_id && Number(item_id) > 0) {
         const upd = await conn.execute(
           `UPDATE menu_items
@@ -1353,7 +1353,7 @@ const oracleStore = {
           { name: cleanName, category: cleanCat, description: cleanDesc, price: cleanPrice, isVeg: vegFlag, isAvail: availFlag, id: Number(item_id) }
         );
         if ((upd.rowsAffected || 0) > 0) {
-          return this.getMenuItemById(item_id);
+          return { updatedId: Number(item_id) };
         }
       }
       const res = await conn.execute(
@@ -1371,28 +1371,35 @@ const oracleStore = {
         }
       );
       return {
-        item_id: Number(res.outBinds.outId[0]),
-        name: cleanName,
-        category: cleanCat,
-        description: cleanDesc,
-        price: cleanPrice,
-        is_veg: vegFlag,
-        is_available: availFlag,
-        created_at: new Date().toISOString()
+        created: {
+          item_id: Number(res.outBinds.outId[0]),
+          name: cleanName,
+          category: cleanCat,
+          description: cleanDesc,
+          price: cleanPrice,
+          is_veg: vegFlag,
+          is_available: availFlag,
+          created_at: new Date().toISOString()
+        }
       };
     });
+    if (outcome.updatedId) {
+      return this.getMenuItemById(outcome.updatedId);
+    }
+    return outcome.created;
   },
 
   async toggleMenuItemAvailability (itemId, isAvailable) {
     const availFlag = Number(isAvailable) ? 1 : 0;
-    return withConnection(async (conn) => {
+    const updated = await withConnection(async (conn) => {
       const res = await conn.execute(
         `UPDATE menu_items SET is_available = :isAvail WHERE item_id = :id`,
         { isAvail: availFlag, id: Number(itemId) }
       );
-      if ((res.rowsAffected || 0) === 0) return null;
-      return this.getMenuItemById(itemId);
+      return (res.rowsAffected || 0) > 0;
     });
+    if (!updated) return null;
+    return this.getMenuItemById(itemId);
   },
 
   async deleteMenuItem (itemId) {
@@ -1535,7 +1542,7 @@ const oracleStore = {
     const safeBilling = billing_mode === 'PAY_SEPARATELY' ? 'PAY_SEPARATELY' : 'ROOM_BILL';
     const safeNotes = truncateUtf8Bytes(String(notes || '').trim(), 300);
     const safeRoom = truncateUtf8Bytes(String(room_number || ''), 20);
-    return withConnection(async (conn) => {
+    const orderId = await withConnection(async (conn) => {
       try {
         const res = await conn.execute(
           `INSERT INTO food_orders (booking_id, cid, room_number, service_type, billing_mode, payment_status, posted_to_room, status, subtotal, tax_amount, total_amount, notes)
@@ -1555,13 +1562,13 @@ const oracleStore = {
           },
           { autoCommit: false }
         );
-        const orderId = Number(res.outBinds.outId[0]);
+        const newOrderId = Number(res.outBinds.outId[0]);
         for (const it of items) {
           await conn.execute(
             `INSERT INTO food_order_items (order_id, item_id, item_name, unit_price, quantity, line_total)
              VALUES (:orderId, :itemId, :itemName, :unitPrice, :qty, :lineTotal)`,
             {
-              orderId,
+              orderId: newOrderId,
               itemId: it.item_id != null ? Number(it.item_id) : null,
               itemName: truncateUtf8Bytes(String(it.item_name || ''), 100),
               unitPrice: round2(Number(it.unit_price)),
@@ -1572,17 +1579,18 @@ const oracleStore = {
           );
         }
         await conn.commit();
-        return this.getFoodOrderById(orderId);
+        return newOrderId;
       } catch (err) {
         await conn.rollback();
         throw err;
       }
     });
+    return this.getFoodOrderById(orderId);
   },
 
   async updateFoodOrderStatus (orderId, { status = null, payment_status = null } = {}) {
     const oid = Number(orderId);
-    return withConnection(async (conn) => {
+    const result = await withConnection(async (conn) => {
       try {
         const res = await conn.execute(
           `SELECT order_id, booking_id, billing_mode, payment_status, posted_to_room, status, total_amount
@@ -1664,29 +1672,32 @@ const oracleStore = {
           { autoCommit: false }
         );
         await conn.commit();
-        const updated = await this.getFoodOrderById(oid);
-        return { ok: true, postedAmount, order: updated };
+        return { ok: true, postedAmount };
       } catch (err) {
         await conn.rollback();
         throw err;
       }
     });
+    if (!result.ok) return result;
+    const updated = await this.getFoodOrderById(oid);
+    return { ok: true, postedAmount: result.postedAmount, order: updated };
   },
 
   async cancelCustomerFoodOrder (orderId, cid) {
-    return withConnection(async (conn) => {
+    const updated = await withConnection(async (conn) => {
       const res = await conn.execute(
         `UPDATE food_orders
          SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
          WHERE order_id = :oid AND cid = :cid AND UPPER(status) = 'PENDING'`,
         { oid: Number(orderId), cid: Number(cid) }
       );
-      if ((res.rowsAffected || 0) === 0) {
-        return { ok: false, error: 'Only your pending orders can be cancelled before preparation starts.' };
-      }
-      const order = await this.getFoodOrderById(orderId);
-      return { ok: true, order };
+      return (res.rowsAffected || 0) > 0;
     });
+    if (!updated) {
+      return { ok: false, error: 'Only your pending orders can be cancelled before preparation starts.' };
+    }
+    const order = await this.getFoodOrderById(orderId);
+    return { ok: true, order };
   }
 };
 

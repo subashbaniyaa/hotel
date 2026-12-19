@@ -19,7 +19,7 @@
     CARD: '#2563eb',
     ESEWA: '#16a34a',
     KHALTI: '#7c3aed',
-    BANK: '#475569',
+    BANK_TRANSFER: '#475569',
     OTHER: '#94a3b8'
   };
 

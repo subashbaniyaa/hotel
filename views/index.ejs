@@ -60,7 +60,7 @@
                                 <a class="text-white" href="sign-in.php">Sign in</a> <span class="text-white">or</span>
                                 <a href="register.php" class="text-white">Register </a>
                             </h4>
-                            <p class="text-muted">Log in so you can take advantage with our hotel room prices.</p>
+                            <p class="text-muted">Log in so you can take advantage of our hotel room prices.</p>
                         <% } %>
                     </div>
                 </div>
@@ -1329,6 +1329,29 @@
             let reservationDiv = $("#my-reservations-div");
             if (window.location.hash === '#my-reservations-div') reservationDiv.show();
             else reservationDiv.hide();
+            (function () {
+                if (typeof URLSearchParams === 'undefined') return;
+                const params = new URLSearchParams(window.location.search);
+                const placedId = params.get('foodOrder');
+                const cancelledId = params.get('foodCancelled');
+                const box = $('#myReservationsAlert');
+                if ((placedId || cancelledId) && box.length) {
+                    const msg = placedId
+                        ? ('Food order #' + placedId + ' placed successfully and sent to the kitchen.')
+                        : ('Food order #' + cancelledId + ' has been cancelled.');
+                    box.empty().append(
+                        $('<div>').addClass('alert alert-success alert-dismissible fade show small mb-2').text(msg)
+                            .append('<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>')
+                    );
+                    reservationDiv.show();
+                    if (window.history && typeof window.history.replaceState === 'function') {
+                        params.delete('foodOrder');
+                        params.delete('foodCancelled');
+                        const qs = params.toString();
+                        window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+                    }
+                }
+            })();
             $(".my-reservations").click(function (e) {
                 e.preventDefault();
                 reservationDiv.slideToggle("slow");
@@ -2047,6 +2070,19 @@
                 );
             }
 
+            function parseJsonResponse (raw) {
+                if (raw && typeof raw === 'object') return raw;
+                if (typeof raw === 'string') {
+                    try { return JSON.parse(raw); } catch (e) { return null; }
+                }
+                return null;
+            }
+
+            function extractAjaxError (xhr, fallback) {
+                const parsed = (xhr && xhr.responseJSON) || parseJsonResponse(xhr && xhr.responseText);
+                return (parsed && parsed.error) || fallback;
+            }
+
             $('#placeFoodOrderBtn').on('click', function () {
                 const btn = $(this).prop('disabled', true);
                 const items = [];
@@ -2061,6 +2097,7 @@
                 $.ajax({
                     url: 'app/place_food_order.php',
                     type: 'post',
+                    dataType: 'json',
                     data: {
                         bookingId: $('#foodOrderBooking').val(),
                         serviceType: $('#foodOrderService').val(),
@@ -2068,21 +2105,22 @@
                         notes: $('#foodOrderNotes').val(),
                         itemsJson: JSON.stringify(items)
                     }
-                }).done(function (res) {
-                    if (res && res.ok) {
+                }).done(function (rawRes) {
+                    const res = parseJsonResponse(rawRes);
+                    if (res && res.ok && res.order) {
                         cart.clear();
                         $('#foodOrderNotes').val('');
                         renderFoodCart();
                         showCartAlert('Order #' + res.order.order_id + ' sent to the kitchen! Reloading your orders...', 'success');
                         setTimeout(function () {
-                            window.location.assign('index.php?foodOrder=' + res.order.order_id + '#my-reservations-div');
+                            window.location.assign('index.php?foodOrder=' + encodeURIComponent(res.order.order_id) + '#my-reservations-div');
                         }, 1300);
                     } else {
                         showCartAlert((res && res.error) || 'Could not place order.', 'danger');
                         btn.prop('disabled', false);
                     }
                 }).fail(function (xhr) {
-                    const msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Could not place food order. Please try again.';
+                    const msg = extractAjaxError(xhr, 'Could not place food order. Please try again.');
                     showCartAlert(msg, 'danger');
                     btn.prop('disabled', false);
                 });
@@ -2095,7 +2133,7 @@
                     const origText = btn.text();
                     btn.attr('data-confirmed', '1').text('Confirm Cancel');
                     setTimeout(function () {
-                        if (btn.attr('data-confirmed') === '1') {
+                        if (btn.attr('data-confirmed') === '1' && !btn.prop('disabled')) {
                             btn.attr('data-confirmed', '0').text(origText);
                         }
                     }, 4000);
@@ -2114,12 +2152,14 @@
                 $.ajax({
                     url: 'app/cancel_food_order.php',
                     type: 'post',
+                    dataType: 'json',
                     data: { orderId: orderId }
-                }).done(function (res) {
+                }).done(function (rawRes) {
+                    const res = parseJsonResponse(rawRes);
                     if (res && res.ok) {
-                        showMyOrdersAlert('Food order #' + orderId + ' cancelled.', 'success');
+                        showMyOrdersAlert('Food order #' + orderId + ' cancelled. Refreshing...', 'success');
                         setTimeout(function () {
-                            window.location.assign('index.php?foodCancelled=' + orderId + '#my-reservations-div');
+                            window.location.assign('index.php?foodCancelled=' + encodeURIComponent(orderId) + '#my-reservations-div');
                         }, 900);
                     } else {
                         btn.prop('disabled', false).attr('data-confirmed', '0').text('Cancel');
@@ -2127,7 +2167,7 @@
                     }
                 }).fail(function (xhr) {
                     btn.prop('disabled', false).attr('data-confirmed', '0').text('Cancel');
-                    showMyOrdersAlert((xhr.responseJSON && xhr.responseJSON.error) || 'Could not cancel order.', 'danger');
+                    showMyOrdersAlert(extractAjaxError(xhr, 'Could not cancel order.'), 'danger');
                 });
             });
         });
